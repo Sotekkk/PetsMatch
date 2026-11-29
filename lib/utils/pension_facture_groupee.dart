@@ -100,15 +100,11 @@ Future<List<Map<String, dynamic>>> sejoursMemeClient(Map<String, dynamic> e, Str
       .eq('profile_id', proProfileId).not('source_pension_entree_id', 'is', null);
   final deja = sejoursDesFactures(List<Map<String, dynamic>>.from(factures), avecAcomptes: false);
   final client = await clientDuSejour(e);
-  final nom = _t(e['proprietaire_nom']).toLowerCase();
   final res = <Map<String, dynamic>>[];
   for (final x in candidats) {
     if (deja.contains(_t(x['id']))) continue;
-    final c = await clientDuSejour(x);
-    final meme = client.uid != null
-        ? c.uid == client.uid && (client.profileId == null || c.profileId == null || c.profileId == client.profileId)
-        : c.uid == null && nom.isNotEmpty && _t(x['proprietaire_nom']).toLowerCase() == nom;
-    if (meme) res.add(x);
+    // Même règle que l'arrivée / le départ groupé (e-mail, compte, nom).
+    if (await memeClientPension(e, client, x)) res.add(x);
   }
   return res;
 }

@@ -91,3 +91,19 @@ Future<ClientPension> clientDuSejour(Map<String, dynamic> e) async {
     rue: aRue, cp: aCp, ville: aVille,
   );
 }
+
+/// Deux séjours du même client ? Même e-mail saisi, sinon même compte
+/// PetsMatch (même profil), sinon (clients sans compte) même nom. Règle de
+/// la facture groupée, partagée par l'arrivée / le départ groupé.
+/// Miroir site : memeClientPension (lib/client-pension.ts).
+Future<bool> memeClientPension(Map<String, dynamic> a, ClientPension clientA, Map<String, dynamic> b) async {
+  String t(Object? v) => (v?.toString() ?? '').trim();
+  final ea = t(a['proprietaire_email']).toLowerCase(), eb = t(b['proprietaire_email']).toLowerCase();
+  if (ea.isNotEmpty && ea == eb) return true;
+  final cb = await clientDuSejour(b);
+  if (clientA.uid != null) {
+    return cb.uid == clientA.uid && (clientA.profileId == null || cb.profileId == null || cb.profileId == clientA.profileId);
+  }
+  final na = t(a['proprietaire_nom']).toLowerCase();
+  return cb.uid == null && na.isNotEmpty && t(b['proprietaire_nom']).toLowerCase() == na;
+}

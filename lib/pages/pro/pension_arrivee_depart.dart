@@ -7,6 +7,7 @@
 import 'package:flutter/material.dart';
 import 'package:PetsMatch/utils/pension_occupation.dart' show confirmerLogementLibre;
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:PetsMatch/utils/client_pension.dart' show clientDuSejour, memeClientPension;
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:PetsMatch/main.dart' show User_Info;
@@ -116,21 +117,27 @@ Future<List<Map<String, dynamic>>> _compagnons(Map<String, dynamic> entree, {req
   if (uid == null) return [];
   final supa = Supabase.instance.client;
   try {
-    final moi = await supa.from('pension_entrees').select('proprietaire_email, proprietaire_nom, date_entree, date_sortie_prevue, pro_profile_id')
-        .eq('id', entree['id'].toString()).maybeSingle();
-    final email = (moi?['proprietaire_email']?.toString() ?? '').trim(), nom = (moi?['proprietaire_nom']?.toString() ?? '').trim();
-    if (email.isEmpty && nom.isEmpty) return [];
-    var q = supa.from('pension_entrees').select('id, animal_nom, espece, logement_id, date_entree, date_sortie_prevue, arrivee_reelle_le, pro_profile_id')
+    // Même client : règle de la facture groupée (e-mail, sinon compte, sinon
+    // nom). Départ : tous ses animaux présents ; ceux qui partent le même
+    // jour sont cochés d'office (_meme_jour), les autres à cocher.
+    final moi = await supa.from('pension_entrees').select().eq('id', entree['id'].toString()).maybeSingle();
+    if (moi == null) return [];
+    var q = supa.from('pension_entrees').select()
         .eq('pro_uid', uid).eq('statut', 'en_pension').neq('id', entree['id'].toString());
-    q = email.isNotEmpty ? q.eq('proprietaire_email', email) : q.eq('proprietaire_nom', nom);
-    q = arrivee ? q.isFilter('arrivee_reelle_le', null).eq('date_entree', moi?['date_entree']?.toString() ?? '') : q.not('arrivee_reelle_le', 'is', null);
-    final pid = moi?['pro_profile_id']?.toString() ?? '';
-    return [
-      for (final c in await q)
-        if ((pid.isEmpty || (c['pro_profile_id']?.toString() ?? '').isEmpty || c['pro_profile_id'].toString() == pid)
-            && (arrivee || moi?['date_sortie_prevue'] == null || c['date_sortie_prevue'] == moi?['date_sortie_prevue']))
-          Map<String, dynamic>.from(c),
-    ];
+    q = arrivee ? q.isFilter('arrivee_reelle_le', null).eq('date_entree', moi['date_entree']?.toString() ?? '') : q.not('arrivee_reelle_le', 'is', null);
+    final pid = moi['pro_profile_id']?.toString() ?? '';
+    final clientMoi = await clientDuSejour(moi);
+    String jour(Object? v) { final s = v?.toString() ?? ''; return s.length >= 10 ? s.substring(0, 10) : s; }
+    final res = <Map<String, dynamic>>[];
+    for (final c in await q) {
+      if (pid.isNotEmpty && (c['pro_profile_id']?.toString() ?? '').isNotEmpty && c['pro_profile_id'].toString() != pid) continue;
+      if (!await memeClientPension(moi, clientMoi, Map<String, dynamic>.from(c))) continue;
+      final memeJour = arrivee || jour(moi['date_sortie_prevue']).isEmpty || jour(c['date_sortie_prevue']).isEmpty
+          || jour(c['date_sortie_prevue']) == jour(moi['date_sortie_prevue']);
+      res.add({...c, '_meme_jour': memeJour, '_sortie_prevue': memeJour ? null : jour(c['date_sortie_prevue'])});
+    }
+    res.sort((a, b) => (b['_meme_jour'] == true ? 1 : 0) - (a['_meme_jour'] == true ? 1 : 0));
+    return res;
   } catch (_) {
     return [];
   }
@@ -146,12 +153,16 @@ Widget _blocCompagnons(List<Map<String, dynamic>> compagnons, Map<String, bool> 
     padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
     decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE4E7E2))),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(arrivee ? 'Arrivent aussi (même client)' : 'Partent aussi (même client)',
+      Text(arrivee ? 'Arrivent aussi (même client)' : 'Partent aussi (même client) : une seule sortie et une facture groupée',
           style: const TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700, fontSize: 13)),
       for (final c in compagnons) Row(children: [
         Checkbox(value: coches[c['id'].toString()] ?? false, activeColor: _teal, visualDensity: VisualDensity.compact,
             onChanged: (v) => setS(() => coches[c['id'].toString()] = v ?? false)),
-        Expanded(child: Text(c['animal_nom']?.toString() ?? 'Animal', style: const TextStyle(fontFamily: 'Galey', fontSize: 13.5))),
+        Expanded(child: Text.rich(TextSpan(text: c['animal_nom']?.toString() ?? 'Animal', children: [
+          if (!arrivee && (c['_sortie_prevue']?.toString() ?? '').length == 10)
+            TextSpan(text: '  (sortie prévue le ${c['_sortie_prevue'].toString().substring(8, 10)}/${c['_sortie_prevue'].toString().substring(5, 7)}/${c['_sortie_prevue'].toString().substring(0, 4)})',
+                style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600)),
+        ]), style: const TextStyle(fontFamily: 'Galey', fontSize: 13.5))),
         if (arrivee && (coches[c['id'].toString()] ?? false) && logements.isNotEmpty)
           SizedBox(width: 150, child: DropdownButton<String?>(
             value: logs[c['id'].toString()], isExpanded: true, isDense: true,
@@ -336,7 +347,8 @@ Future<bool> enregistrerDepartPension(BuildContext context, Map<String, dynamic>
   dernierGroupePension = [];
   final connus = await _personnesConnues(entree);
   final compagnons = await _compagnons(entree, arrivee: false);
-  final coches = {for (final c in compagnons) c['id'].toString(): true};
+  // Partent le même jour : cochés d'office ; les autres sont à cocher.
+  final coches = {for (final c in compagnons) c['id'].toString(): c['_meme_jour'] != false};
   if (!context.mounted) return false;
   var heure = await _heureInitiale(entree['id'].toString(), arrivee: false);
   if (!context.mounted) return false;

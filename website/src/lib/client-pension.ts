@@ -86,3 +86,17 @@ export async function clientDuSejour(sb: SupabaseClient, e: Ligne, pensionUid?: 
     rue: adr.rue, cp: adr.cp, ville: adr.ville,
   };
 }
+
+/** Deux séjours appartiennent-ils au même client ? Même e-mail saisi, sinon
+ *  même compte PetsMatch (demande de séjour ou propriétaire de la fiche, même
+ *  profil), sinon — clients sans compte — même nom. Règle de la facture
+ *  groupée (sejoursMemeClient), partagée par l'arrivée / le départ groupé.
+ *  `clientA` : client du séjour de référence, calculé une fois. */
+export async function memeClientPension(sb: SupabaseClient, a: Ligne, clientA: ClientPension, b: Ligne, pensionUid?: string | null): Promise<boolean> {
+  const ea = t(a.proprietaire_email).toLowerCase(), eb = t(b.proprietaire_email).toLowerCase();
+  if (ea && eb && ea === eb) return true;
+  const cb = await clientDuSejour(sb, b, pensionUid);
+  if (clientA.uid) return cb.uid === clientA.uid && (!clientA.profileId || !cb.profileId || cb.profileId === clientA.profileId);
+  const na = t(a.proprietaire_nom).toLowerCase();
+  return !cb.uid && !!na && t(b.proprietaire_nom).toLowerCase() === na;
+}

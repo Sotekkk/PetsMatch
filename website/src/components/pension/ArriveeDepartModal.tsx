@@ -8,6 +8,7 @@ import { supabase } from '@/lib/supabase';
 import { avertissementLogementComplet } from '@/lib/pension-occupation';
 import { logementAccepteEspece } from '@/lib/pension-especes';
 import { appliquerProtocolesSejour, terminerTachesSejour } from '@/lib/pension-protocoles';
+import { clientDuSejour, memeClientPension } from '@/lib/client-pension';
 
 const TEAL = '#0C5C6C';
 
@@ -20,7 +21,7 @@ export interface SejourPension {
 const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
 /** Autre animal du même client, attendu (arrivée) ou présent (départ) : arrivée / départ groupé. */
-interface Compagnon { id: string; animal_nom: string | null; espece: string | null; logement_id: string | null }
+interface Compagnon { id: string; animal_nom: string | null; espece: string | null; logement_id: string | null; date_sortie_prevue?: string | null }
 
 const isoJour = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -53,6 +54,7 @@ export default function ArriveeDepartModal({ sejour, mode, uid, onClose, onDone 
   const [traitRendus, setTraitRendus] = useState(false);
   const [reglement, setReglement] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [sortiePrevue, setSortiePrevue] = useState<string | null>(null);
 
   useEffect(() => {
     let annule = false;
@@ -73,7 +75,7 @@ export default function ArriveeDepartModal({ sejour, mode, uid, onClose, onDone 
       setEspece(esp);
       setLogements((l ?? []) as { id: string; nom: string; type: string | null; especes?: string[] | null }[]);
       // Même client (e-mail ou nom), même pension : attendus le même jour (arrivée) ou présents (départ).
-      const { data: moi } = await supabase.from('pension_entrees').select('proprietaire_email, proprietaire_nom, date_entree, date_sortie_prevue, heure_arrivee_prevue, heure_depart_prevue, pro_profile_id').eq('id', sejour.id).maybeSingle();
+      const { data: moi } = await supabase.from('pension_entrees').select('*').eq('id', sejour.id).maybeSingle();
       const m = moi as { proprietaire_email?: string | null; proprietaire_nom?: string | null; date_entree?: string | null; date_sortie_prevue?: string | null; heure_arrivee_prevue?: string | null; heure_depart_prevue?: string | null; pro_profile_id?: string | null } | null;
       const prevu = (mode === 'arrivee' ? m?.date_entree : m?.date_sortie_prevue)?.slice(0, 10);
       if (prevu && prevu < isoJour(new Date())) {
@@ -81,20 +83,29 @@ export default function ArriveeDepartModal({ sejour, mode, uid, onClose, onDone 
         const hp = (mode === 'arrivee' ? m?.heure_arrivee_prevue : m?.heure_depart_prevue)?.slice(0, 5);
         if (hp && /^\d{1,2}:\d{2}$/.test(hp)) setHeure(hp.padStart(5, '0'));
       }
-      const cle = m?.proprietaire_email?.trim() ? { col: 'proprietaire_email', val: m.proprietaire_email.trim() } : m?.proprietaire_nom?.trim() ? { col: 'proprietaire_nom', val: m.proprietaire_nom.trim() } : null;
-      if (cle && !annule) {
-        let q = supabase.from('pension_entrees').select('id, animal_nom, espece, logement_id, date_entree, date_sortie_prevue, arrivee_reelle_le, pro_profile_id')
-          .eq('pro_uid', uid).eq('statut', 'en_pension').eq(cle.col, cle.val).neq('id', sejour.id);
+      // Même client : même règle que la facture groupée (e-mail, sinon compte
+      // PetsMatch, sinon nom). Départ : tous ses animaux présents, ceux qui
+      // partent le même jour cochés d'office, les autres à cocher.
+      if (moi && !annule) {
+        let q = supabase.from('pension_entrees').select('*')
+          .eq('pro_uid', uid).eq('statut', 'en_pension').neq('id', sejour.id);
         q = mode === 'arrivee' ? q.is('arrivee_reelle_le', null).eq('date_entree', m?.date_entree ?? '') : q.not('arrivee_reelle_le', 'is', null);
         const { data: cs } = await q;
-        const liste = ((cs ?? []) as (Compagnon & { date_sortie_prevue?: string | null; pro_profile_id?: string | null })[])
-          .filter(c => !m?.pro_profile_id || !c.pro_profile_id || c.pro_profile_id === m.pro_profile_id)
-          // Départ : ceux qui partent le même jour.
-          .filter(c => mode === 'arrivee' || !m?.date_sortie_prevue || c.date_sortie_prevue === m.date_sortie_prevue);
+        const moiL = moi as Record<string, unknown>;
+        const clientMoi = await clientDuSejour(supabase, moiL, uid);
+        const liste: Compagnon[] = [];
+        for (const c of ((cs ?? []) as (Compagnon & { pro_profile_id?: string | null })[])) {
+          if (m?.pro_profile_id && c.pro_profile_id && c.pro_profile_id !== m.pro_profile_id) continue;
+          if (await memeClientPension(supabase, moiL, clientMoi, c as unknown as Record<string, unknown>, uid)) liste.push(c);
+        }
+        const memeJour = (c: Compagnon) => mode === 'arrivee' || !m?.date_sortie_prevue || !c.date_sortie_prevue
+          || c.date_sortie_prevue.slice(0, 10) === m.date_sortie_prevue.slice(0, 10);
+        liste.sort((a, b) => Number(memeJour(b)) - Number(memeJour(a)));
         if (!annule) {
           setCompagnons(liste);
-          setCoches(Object.fromEntries(liste.map(c => [c.id, true])));
+          setCoches(Object.fromEntries(liste.map(c => [c.id, memeJour(c)])));
           setLogCompagnon(Object.fromEntries(liste.map(c => [c.id, c.logement_id ?? ''])));
+          setSortiePrevue(m?.date_sortie_prevue?.slice(0, 10) ?? null);
         }
       }
     })();
@@ -196,12 +207,15 @@ export default function ArriveeDepartModal({ sejour, mode, uid, onClose, onDone 
         )}
         {compagnons.length > 0 && (
           <div className="border border-gray-100 rounded-xl p-2.5 space-y-1.5">
-            <p className="text-xs font-semibold text-gray-600">{mode === 'arrivee' ? 'Arrivent aussi (même client)' : 'Partent aussi (même client)'}</p>
+            <p className="text-xs font-semibold text-gray-600">{mode === 'arrivee' ? 'Arrivent aussi (même client)' : 'Partent aussi (même client) : une seule sortie et une facture groupée'}</p>
             {compagnons.map(c => (
               <div key={c.id} className="flex flex-wrap items-center gap-2">
                 <label className="flex items-center gap-2 text-sm flex-1 min-w-[120px]">
                   <input type="checkbox" checked={!!coches[c.id]} onChange={e => setCoches(x => ({ ...x, [c.id]: e.target.checked }))} />
                   {c.animal_nom ?? 'Animal'}
+                  {mode === 'depart' && c.date_sortie_prevue && c.date_sortie_prevue.slice(0, 10) !== sortiePrevue && (
+                    <span className="text-[11px] text-gray-500">(sortie prévue le {new Date(`${c.date_sortie_prevue.slice(0, 10)}T00:00:00`).toLocaleDateString('fr-FR')})</span>
+                  )}
                 </label>
                 {mode === 'arrivee' && coches[c.id] && logements.length > 0 && (
                   <select value={logCompagnon[c.id] ?? ''} onChange={e => setLogCompagnon(x => ({ ...x, [c.id]: e.target.value }))}

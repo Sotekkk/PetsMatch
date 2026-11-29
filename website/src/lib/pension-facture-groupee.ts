@@ -4,7 +4,7 @@
 // période, à facturer ensemble (une section par animal).
 // Miroir appli : lib/utils/pension_facture_groupee.dart.
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { clientDuSejour } from '@/lib/client-pension';
+import { clientDuSejour, memeClientPension } from '@/lib/client-pension';
 import { pensionPrixNuit, pensionTarifKeyForEspece, pensionTarifPourKey, type TarifsPension } from '@/lib/pension-especes';
 
 type Sejour = Record<string, unknown>;
@@ -87,15 +87,11 @@ export async function sejoursMemeClient(sb: SupabaseClient, e: Sejour, proProfil
   if (candidats.length === 0) return [];
   const [client, factures] = await Promise.all([clientDuSejour(sb, e),
     opts.avecFactures ? Promise.resolve(new Set<string>()) : sejoursFactures(sb, proProfileId, false)]);
-  const nom = t(e.proprietaire_nom).toLowerCase();
   const res: Sejour[] = [];
   for (const x of candidats) {
     if (factures.has(t(x.id)) || t(x.statut) === 'annule') continue;
-    const c = await clientDuSejour(sb, x);
-    const meme = client.uid
-      ? c.uid === client.uid && (!client.profileId || !c.profileId || c.profileId === client.profileId)
-      : !c.uid && !!nom && t(x.proprietaire_nom).toLowerCase() === nom;
-    if (meme) res.push(x);
+    // Même règle que l'arrivée / le départ groupé (e-mail, compte, nom).
+    if (await memeClientPension(sb, e, client, x)) res.push(x);
   }
   return res;
 }
