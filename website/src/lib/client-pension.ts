@@ -52,7 +52,12 @@ export async function clientDuSejour(sb: SupabaseClient, e: Ligne, pensionUid?: 
   if (!uid && animalId) {
     const { data } = await sb.from('animaux_proprietes').select('uid_proprio, profile_id_proprio, role_proprio')
       .eq('animal_id', animalId).is('date_fin', null);
-    const rows = ((data ?? []) as Ligne[]).filter(r => t(r.uid_proprio) !== t(pensionUid ?? e.pro_uid))
+    // On écarte la pension elle-même (son profil), pas tout son compte : un
+    // élevage du même compte que la pension est un vrai client (facture
+    // 2026-0010 partie sans client, rangée hors du profil élevage).
+    const pensionCompte = t(pensionUid ?? e.pro_uid), pensionProfil = t(e.pro_profile_id);
+    const rows = ((data ?? []) as Ligne[]).filter(r => t(r.uid_proprio) !== pensionCompte
+        || (!!t(r.profile_id_proprio) && t(r.profile_id_proprio) !== pensionProfil))
       .sort((a, b) => (a.role_proprio === 'principal' ? 0 : 1) - (b.role_proprio === 'principal' ? 0 : 1));
     if (rows[0]) { uid = t(rows[0].uid_proprio) || null; pid = t(rows[0].profile_id_proprio) || null; }
   }
@@ -87,16 +92,19 @@ export async function clientDuSejour(sb: SupabaseClient, e: Ligne, pensionUid?: 
   };
 }
 
-/** Deux séjours appartiennent-ils au même client ? Même e-mail saisi, sinon
- *  même compte PetsMatch (demande de séjour ou propriétaire de la fiche, même
- *  profil), sinon — clients sans compte — même nom. Règle de la facture
- *  groupée (sejoursMemeClient), partagée par l'arrivée / le départ groupé.
+/** Deux séjours appartiennent-ils au même client ? Les deux rattachés à un
+ *  compte PetsMatch : même compte ET même profil (un particulier et son
+ *  élevage partagent l'e-mail mais ne sont pas le même client). Sinon, même
+ *  e-mail saisi, sinon même nom. Règle de la facture groupée
+ *  (sejoursMemeClient), partagée par l'arrivée / le départ groupé.
  *  `clientA` : client du séjour de référence, calculé une fois. */
 export async function memeClientPension(sb: SupabaseClient, a: Ligne, clientA: ClientPension, b: Ligne, pensionUid?: string | null): Promise<boolean> {
-  const ea = t(a.proprietaire_email).toLowerCase(), eb = t(b.proprietaire_email).toLowerCase();
-  if (ea && eb && ea === eb) return true;
   const cb = await clientDuSejour(sb, b, pensionUid);
-  if (clientA.uid) return cb.uid === clientA.uid && (!clientA.profileId || !cb.profileId || cb.profileId === clientA.profileId);
+  if (clientA.uid && cb.uid) {
+    return cb.uid === clientA.uid && (!clientA.profileId || !cb.profileId || cb.profileId === clientA.profileId);
+  }
+  const ea = t(a.proprietaire_email).toLowerCase(), eb = t(b.proprietaire_email).toLowerCase();
+  if (ea && eb) return ea === eb;
   const na = t(a.proprietaire_nom).toLowerCase();
-  return !cb.uid && !!na && t(b.proprietaire_nom).toLowerCase() === na;
+  return !!na && t(b.proprietaire_nom).toLowerCase() === na;
 }

@@ -36,7 +36,12 @@ Future<ClientPension> clientDuSejour(Map<String, dynamic> e) async {
     try {
       final rows = List<Map<String, dynamic>>.from(await supa.from('animaux_proprietes')
           .select('uid_proprio, profile_id_proprio, role_proprio').eq('animal_id', animalId).isFilter('date_fin', null));
-      rows.removeWhere((r) => t(r['uid_proprio']) == moi);
+      // On écarte la pension elle-même (son profil), pas tout son compte : un
+      // élevage du même compte que la pension est un vrai client.
+      final pensionCompte = t(e['pro_uid']).isNotEmpty ? t(e['pro_uid']) : (moi ?? '');
+      final pensionProfil = t(e['pro_profile_id']);
+      rows.removeWhere((r) => t(r['uid_proprio']) == pensionCompte
+          && (t(r['profile_id_proprio']).isEmpty || t(r['profile_id_proprio']) == pensionProfil));
       rows.sort((a, b) => (a['role_proprio'] == 'principal' ? 0 : 1).compareTo(b['role_proprio'] == 'principal' ? 0 : 1));
       if (rows.isNotEmpty) {
         uid = t(rows.first['uid_proprio']);
@@ -92,18 +97,19 @@ Future<ClientPension> clientDuSejour(Map<String, dynamic> e) async {
   );
 }
 
-/// Deux séjours du même client ? Même e-mail saisi, sinon même compte
-/// PetsMatch (même profil), sinon (clients sans compte) même nom. Règle de
-/// la facture groupée, partagée par l'arrivée / le départ groupé.
-/// Miroir site : memeClientPension (lib/client-pension.ts).
+/// Deux séjours du même client ? Les deux rattachés à un compte PetsMatch :
+/// même compte ET même profil (un particulier et son élevage partagent
+/// l'e-mail mais ne sont pas le même client). Sinon, même e-mail saisi,
+/// sinon même nom. Règle de la facture groupée, partagée par l'arrivée /
+/// le départ groupé. Miroir site : memeClientPension (lib/client-pension.ts).
 Future<bool> memeClientPension(Map<String, dynamic> a, ClientPension clientA, Map<String, dynamic> b) async {
   String t(Object? v) => (v?.toString() ?? '').trim();
-  final ea = t(a['proprietaire_email']).toLowerCase(), eb = t(b['proprietaire_email']).toLowerCase();
-  if (ea.isNotEmpty && ea == eb) return true;
   final cb = await clientDuSejour(b);
-  if (clientA.uid != null) {
+  if (clientA.uid != null && cb.uid != null) {
     return cb.uid == clientA.uid && (clientA.profileId == null || cb.profileId == null || cb.profileId == clientA.profileId);
   }
+  final ea = t(a['proprietaire_email']).toLowerCase(), eb = t(b['proprietaire_email']).toLowerCase();
+  if (ea.isNotEmpty && eb.isNotEmpty) return ea == eb;
   final na = t(a['proprietaire_nom']).toLowerCase();
-  return cb.uid == null && na.isNotEmpty && t(b['proprietaire_nom']).toLowerCase() == na;
+  return na.isNotEmpty && t(b['proprietaire_nom']).toLowerCase() == na;
 }
