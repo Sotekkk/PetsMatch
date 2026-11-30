@@ -382,8 +382,12 @@ class _SwitcherSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Beaucoup de profils : la liste défile (sinon les derniers sortaient de
+    // l'écran et ne se touchaient plus), hauteur limitée sous la barre d'état.
     return SafeArea(
-      child: Padding(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
+        child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -456,6 +460,7 @@ class _SwitcherSheet extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }
