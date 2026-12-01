@@ -82,17 +82,30 @@ Future<ParentPortee?> _trouverParent(Map<String, dynamic> chiot, bool male, Stri
 }
 
 Future<DonneesPortee?> chargerPortee(String pid) async {
-  final chiots = await _liste(_supa.from('animaux').select(_colsChiot).eq('portee_id', pid).order('nom'));
+  // Base pas encore à jour (migration_destination_animaux.sql) : colonne
+  // « destination » absente → relecture sans elle (règles déduites des
+  // anciens champs, utils/statut_animal.dart) plutôt que « portée introuvable ».
+  var colonneAbsente = false;
+  List<Map<String, dynamic>> chiots;
+  try {
+    chiots = List<Map<String, dynamic>>.from(await _supa.from('animaux').select(_colsChiot).eq('portee_id', pid).order('nom'));
+  } on PostgrestException catch (e) {
+    if (!RegExp('destination|does not exist|42703').hasMatch('${e.code} ${e.message}')) return null;
+    colonneAbsente = true;
+    chiots = await _liste(_supa.from('animaux').select(_colsChiot.replaceFirst('destination, ', '')).eq('portee_id', pid).order('nom'));
+  } catch (_) {
+    return null;
+  }
   if (chiots.isEmpty) return null;
   final ids = chiots.map((c) => c['id'].toString()).toList();
   final ref = chiots.first;
 
-  var tablesAbsentes = false;
+  var tablesAbsentes = colonneAbsente;
   Future<List<Map<String, dynamic>>> propre(Future<dynamic> f) async {
     try {
       return List<Map<String, dynamic>>.from(await f as List);
     } on PostgrestException catch (e) {
-      if (RegExp('does not exist|schema cache|relation', caseSensitive: false).hasMatch(e.message)) tablesAbsentes = true;
+      if (RegExp('does not exist|schema cache|relation|Could not find', caseSensitive: false).hasMatch(e.message)) tablesAbsentes = true;
       return const [];
     } catch (_) {
       return const [];

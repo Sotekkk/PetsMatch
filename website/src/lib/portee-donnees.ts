@@ -85,7 +85,14 @@ async function trouverParent(chiot: ChiotDetail, sexe: 'male' | 'femelle', idCon
 }
 
 export async function chargerPortee(pid: string): Promise<DonneesPortee | null> {
-  const { data: rows } = await supabase.from('animaux').select(COLS_CHIOT).eq('portee_id', pid).order('nom');
+  let { data: rows, error: errChiots } = await supabase.from('animaux').select(COLS_CHIOT).eq('portee_id', pid).order('nom');
+  // Base pas encore à jour (migration_destination_animaux.sql) : colonne
+  // « destination » absente → relecture sans elle (règles déduites des
+  // anciens champs, lib/statut-animal) plutôt que « portée introuvable ».
+  const colonneAbsente = !!errChiots && /destination|does not exist|42703/i.test(`${errChiots.code} ${errChiots.message}`);
+  if (colonneAbsente) {
+    ({ data: rows, error: errChiots } = await supabase.from('animaux').select(COLS_CHIOT.replace('destination, ', '')).eq('portee_id', pid).order('nom'));
+  }
   const chiots = (rows ?? []) as ChiotDetail[];
   if (!chiots.length) return null;
   const ids = chiots.map(c => c.id);
@@ -114,7 +121,7 @@ export async function chargerPortee(pid: string): Promise<DonneesPortee | null> 
     supabase.from('cessions').select('id, animal_id, date_cession, statut').in('animal_id', ids),
   ]);
 
-  const tablesAbsentes = [portee.error, obs.error, alim.error].some(e => e && /does not exist|schema cache|relation/i.test(e.message));
+  const tablesAbsentes = colonneAbsente || [portee.error, obs.error, alim.error].some(e => e && /does not exist|schema cache|relation|Could not find/i.test(e.message));
   const mereId = t((gest.data ?? [])[0]?.animal_id) || null;
   const [pere, mere] = await Promise.all([trouverParent(ref, 'male', null), trouverParent(ref, 'femelle', mereId)]);
 
