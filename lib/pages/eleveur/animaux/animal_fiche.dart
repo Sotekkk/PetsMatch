@@ -345,8 +345,10 @@ class _AnimalFichePageState extends State<AnimalFichePage> with SingleTickerProv
   String? _activeAlerteId;
   String? _alerteStatut;
 
-  List<Map<String, dynamic>> _mesMales = [];
   List<Map<String, dynamic>> _toutesFemelles = [];
+  List<Map<String, dynamic>> _tousMales = [];
+  List<Map<String, dynamic>> get _mesMales =>
+      _tousMales.where((m) => parentPossible(m, _dateNaissance)).toList();
   // Mère proposée : reproductrice active, ou retraitée après la naissance de
   // l'animal (données anciennes) — jamais cédée (utils/reproducteurs.dart).
   List<Map<String, dynamic>> get _mesFemelles =>
@@ -1142,7 +1144,16 @@ class _AnimalFichePageState extends State<AnimalFichePage> with SingleTickerProv
       // profil du compte : association, particulier…).
       final pid = User_Info.activeProfileId;
       const cols = 'id, nom, nom_pedigree, identification, race, photo_url, date_naissance';
-      final males = await animauxProfil(uid, pid, cols, filtre: (q) => q.eq('sexe', 'male'));
+      // Père choisi parmi mes chiens : même règle que la mère (un étalon
+      // extérieur se saisit à la main, nom et puce).
+      List<Map<String, dynamic>> males;
+      try {
+        males = await animauxProfil(uid, pid, '$cols, statut, reproducteur, is_retraite, destination, sterilise, date_retraite',
+            filtre: (q) => q.eq('sexe', 'male'));
+      } catch (_) {
+        males = await animauxProfil(uid, pid, '$cols, statut, reproducteur, is_retraite, destination, sterilise',
+            filtre: (q) => q.eq('sexe', 'male'));
+      }
       // Mère : reproductrices actives seulement (ni cédées, ni stérilisées, ni retraitées).
       // Retraitées gardées : filtrées selon la date de naissance de l'animal (_mesFemelles).
       List<Map<String, dynamic>> femelles;
@@ -1154,7 +1165,7 @@ class _AnimalFichePageState extends State<AnimalFichePage> with SingleTickerProv
             filtre: (q) => q.eq('sexe', 'femelle'));
       }
       if (mounted) setState(() {
-        _mesMales = List<Map<String, dynamic>>.from(males);
+        _tousMales = List<Map<String, dynamic>>.from(males);
         _toutesFemelles = List<Map<String, dynamic>>.from(femelles);
       });
     } catch (_) {}

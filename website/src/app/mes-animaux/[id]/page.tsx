@@ -3000,7 +3000,9 @@ function AnimalFichePageInner() {
   const mesFemelles = toutesFemelles.filter(f => parentPossible(f as Parameters<typeof parentPossible>[0], animal.date_naissance));
   const [showMerePicker, setShowMerePicker] = useState(false);
   const [mereSearch, setMereSearch] = useState('');
-  const [mesMales, setMesMales] = useState<{id:string;nom:string;nom_pedigree?:string;identification?:string;race?:string;photo_url?:string;date_naissance?:string}[]>([]);
+  const [tousMales, setTousMales] = useState<{id:string;nom:string;nom_pedigree?:string;identification?:string;race?:string;photo_url?:string;date_naissance?:string}[]>([]);
+  // Père proposé parmi mes chiens : reproducteur actif, ou retraité après la naissance de l'animal.
+  const mesMales = tousMales.filter(f => parentPossible(f as Parameters<typeof parentPossible>[0], animal.date_naissance));
   const [showPerePicker, setShowPerePicker] = useState(false);
   const [pereSearch, setPereSearch] = useState('');
   // Rattachement par puce : recherche l'animal (tous propriétaires confondus,
@@ -3507,7 +3509,13 @@ function AnimalFichePageInner() {
       .then(setToutesFemelles)
       .catch(() => animauxProfil<Parent>(ownerUid, profil, `${cols}, statut, reproducteur, is_retraite, destination, sterilise`, q => q.eq('sexe', 'femelle'))
         .then(setToutesFemelles).catch(() => {}));
-    animauxProfil<Parent>(ownerUid, profil, cols, q => q.eq('sexe', 'male')).then(setMesMales).catch(() => {});
+    // Père choisi parmi mes chiens : même règle que la mère (un étalon
+    // extérieur se saisit à la main, nom et puce).
+    animauxProfil<Parent>(ownerUid, profil,
+      `${cols}, statut, reproducteur, is_retraite, destination, sterilise, date_retraite`, q => q.eq('sexe', 'male'))
+      .then(setTousMales)
+      .catch(() => animauxProfil<Parent>(ownerUid, profil, `${cols}, statut, reproducteur, is_retraite, destination, sterilise`, q => q.eq('sexe', 'male'))
+        .then(setTousMales).catch(() => {}));
   }, [user, isEleveur, ownerUid, activeProfileId, (animal as { profile_id?: string | null }).profile_id]);
 
   // ── Sauvegarde identité
