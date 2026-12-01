@@ -12,7 +12,7 @@ import { useAuth } from '@/lib/auth-context';
 import { usePlan } from '@/lib/use-plan';
 import { thumbUrl } from '@/lib/upload-media';
 import { changementsDestination, estAPlacer, estDansReproducteurs, libelleDestination, messageRefusDestination, type Destination } from '@/lib/statut-animal';
-import CessionModal from '@/components/animaux/CessionModal';
+import CessionModal, { type Reservation } from '@/components/animaux/CessionModal';
 import PorteePoidsModal from '@/components/animaux/PorteePoidsModal';
 import PorteeSoinModal from '@/components/animaux/PorteeSoinModal';
 import EditPorteeModal from '@/components/animaux/EditPorteeModal';
@@ -203,7 +203,7 @@ function AnimalCard({ a, tab, isBebe = false, reproducteur = false, reproPublic 
         </Link>
       )}
       {/* Actions dans le flux (jamais par-dessus le texte) */}
-      {!selectMode && (actions.length > 0 || a.statut === 'sorti') && (
+      {!selectMode && (actions.length > 0 || a.statut === 'sorti' || a.statut === 'reserve') && (
         <div ref={menuRef} className="relative flex justify-end px-2 pb-2 -mt-1">
           <button type="button" onClick={() => setMenu(m => !m)} aria-label={`Autres actions pour ${nom}`} aria-expanded={menu}
             className="w-8 h-8 rounded-md text-gray-500 hover:bg-gray-100 flex items-center justify-center">
@@ -211,7 +211,7 @@ function AnimalCard({ a, tab, isBebe = false, reproducteur = false, reproPublic 
           </button>
           {menu && (
             <div className="absolute right-2 bottom-10 z-20 w-60 bg-white border border-gray-200 rounded-lg shadow-lg py-1">
-              {a.statut === 'sorti' && <ContactAcquereurButton animal={a} variante="menu" />}
+              {(a.statut === 'sorti' || a.statut === 'reserve') && <ContactAcquereurButton animal={a} variante="menu" />}
               {actions.map(ac => (
                 <button key={ac.label} type="button" onClick={() => { setMenu(false); ac.onClick(); }}
                   className={`w-full text-left px-3 py-2 text-sm hover:bg-gray-50 ${ac.danger ? 'text-red-600' : 'text-[#1F2A2E]'}`}>
@@ -329,7 +329,20 @@ function MesAnimauxPageInner() {
   const [chaleurAVerifierFlags, setChaleurAVerifierFlags] = useState<Record<string, boolean>>({});
   const [gestanteFlags, setGestanteFlags] = useState<Record<string, boolean>>({});
   const [tab, setTab] = useState<'presents' | 'anciens' | 'suivi' | 'decedes'>(initialTab);
-  const [cederAnimal, setCederAnimal] = useState<Animal | null>(null);
+  const [cederAnimal, setCederAnimalState] = useState<Animal | null>(null);
+  // Réservation active de l'animal à céder : la cession reprend la fiche client
+  // de la réservation (aucune ressaisie), comme depuis la fiche animal.
+  const [cederReservation, setCederReservation] = useState<Reservation | null>(null);
+  async function setCederAnimal(a: Animal | null) {
+    let r: Reservation | null = null;
+    if (a?.statut === 'reserve') {
+      const { data } = await supabase.from('reservations_animaux').select('*')
+        .eq('animal_id', a.id).eq('statut', 'active').order('created_at', { ascending: false }).limit(1).maybeSingle();
+      r = (data as Reservation | null) ?? null;
+    }
+    setCederReservation(r);
+    setCederAnimalState(a);
+  }
   const [invitesCopro, setInvitesCopro] = useState<{ animal_id: string; nom: string }[]>([]);
   const [nomElevage, setNomElevage] = useState('');
   const [adresseElevage, setAdresseElevage] = useState('');
@@ -1278,6 +1291,7 @@ function MesAnimauxPageInner() {
         // Particulier (animal acquis ou ajouté lui-même) : don / abandon,
         // signature de l'acquéreur requise — miroir de la fiche appli.
         isReCession={cederAnimal.uid_eleveur !== (ownerUid ?? user.uid)}
+        reservation={cederReservation}
         onClose={() => setCederAnimal(null)}
         onCeded={() => {
           setCederAnimal(null);

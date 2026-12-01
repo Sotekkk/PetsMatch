@@ -31,7 +31,7 @@ class DonneesPortee {
       required this.observations, required this.alimentation, this.tablesAbsentes = false});
 }
 
-const _colsChiot = 'id, nom, sexe, statut, destination, is_retraite, portee_id, date_sortie, photo_url, date_naissance, race, espece, identification, reproducteur, '
+const _colsChiot = 'id, nom, sexe, statut, destination, is_retraite, portee_id, date_sortie, uid_acquereur, destinataire_nom, photo_url, date_naissance, race, espece, identification, reproducteur, '
     'uid_eleveur, profile_id, nom_pere, puce_pere, race_pere, nom_mere, puce_mere, race_mere';
 
 String _t(Object? v) => (v ?? '').toString().trim();

@@ -14,6 +14,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:PetsMatch/main.dart';
 import 'package:PetsMatch/pages/agenda/agenda_page.dart';
+import 'package:PetsMatch/pages/eleveur/animaux/acquereur_contact.dart' show ContactAcquereurButton;
 import 'package:PetsMatch/pages/eleveur/admin/registre_sanitaire.dart' show moiIntervenant;
 import 'package:PetsMatch/pages/eleveur/animaux/animal_fiche.dart';
 import 'package:PetsMatch/pages/eleveur/animaux/mes_animaux.dart' show EmployeurAnimauxContexte;
@@ -720,7 +721,7 @@ class _PorteeDashboardPageState extends State<PorteeDashboardPage> with SingleTi
       return GridView.builder(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
         physics: const AlwaysScrollableScrollPhysics(),
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: colonnes, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.68),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: colonnes, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.6),
         itemCount: ordre.length,
         itemBuilder: (_, i) => _CarteChiot(c: ordre[i], s: suivis[ordre[i]['id'].toString()]!, couleur: _couleurs[ordre[i]['id'].toString()],
             onTap: () => _ouvrirFiche(ordre[i]['id'].toString())),
@@ -930,6 +931,9 @@ class _CarteChiot extends StatelessWidget {
             ],
             // Évolution : chiots présents seulement (jamais d'indicateur de prise de poids sur un chiot sorti).
             if (!sorti && s.variationPct != null) Padding(padding: const EdgeInsets.only(top: 4), child: _Evolution(s)),
+            // Coordonnées du client : futur propriétaire (réservé) ou propriétaire (cédé).
+            if (c['statut'] == 'reserve' || c['statut'] == 'sorti')
+              Align(alignment: Alignment.centerLeft, child: ContactAcquereurButton(animal: c, size: 16, avecLibelle: true)),
           ])),
         ]),
       ),

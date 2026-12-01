@@ -8,6 +8,8 @@ import {
 } from '@/lib/portee-suivi';
 
 export interface ChiotDetail extends ChiotPortee {
+  uid_acquereur?: string | null;
+  destinataire_nom?: string | null;
   race?: string | null;
   espece?: string | null;
   identification?: string | null;
@@ -51,7 +53,7 @@ export interface DonneesPortee {
   tablesAbsentes: boolean;
 }
 
-const COLS_CHIOT = 'id, nom, sexe, statut, destination, is_retraite, portee_id, date_sortie, photo_url, date_naissance, race, espece, identification, reproducteur, uid_eleveur, profile_id, nom_pere, puce_pere, race_pere, nom_mere, puce_mere, race_mere';
+const COLS_CHIOT = 'id, nom, sexe, statut, destination, is_retraite, portee_id, date_sortie, uid_acquereur, destinataire_nom, photo_url, date_naissance, race, espece, identification, reproducteur, uid_eleveur, profile_id, nom_pere, puce_pere, race_pere, nom_mere, puce_mere, race_mere';
 
 const t = (v: unknown) => String(v ?? '').trim();
 const listePg = (ids: string[]) => `{${ids.map(i => `"${i.replace(/"/g, '')}"`).join(',')}}`;

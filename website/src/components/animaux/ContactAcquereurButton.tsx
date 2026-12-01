@@ -1,28 +1,30 @@
 'use client';
 
 import { useState } from 'react';
-import { fetchContactAcquereur, saveContactAcquereurManuel, waPhone, type ContactAcquereur } from '@/lib/contact-acquereur';
+import { fetchContactAcquereur, fetchContactReservation, saveContactAcquereurManuel, saveContactReservation, waPhone, type ContactAcquereur } from '@/lib/contact-acquereur';
 
 interface AnimalRef {
   id: string;
   nom?: string;
   uid_acquereur?: string | null;
   destinataire_nom?: string | null;
+  statut?: string | null;
 }
 
 /**
  * Bouton compact « coordonnées » : au clic, charge et affiche les coordonnées
- * du nouveau propriétaire d'un animal cédé (nom, téléphone, email, adresse) +
- * actions rapides (appeler, WhatsApp, email). On sait jamais si on a besoin
- * de recontacter la famille — à poser sur toute carte animal cédé.
+ * du propriétaire (animal cédé) ou du futur propriétaire (animal réservé :
+ * fiche client de la réservation, reprise à la cession) — nom, téléphone,
+ * email, adresse — + actions rapides (appeler, WhatsApp, email).
  *
- * Si l'acquéreur n'a pas (ou plus) de compte PetsMatch actif, les coordonnées
+ * Si le client n'a pas (ou plus) de compte PetsMatch actif, les coordonnées
  * sont modifiables (info reçue autrement que par l'appli).
+ * Miroir appli : ContactAcquereurButton (acquereur_contact.dart).
  */
 export default function ContactAcquereurButton({ animal, className = '', variante = 'icone', onOuvert }: {
   animal: AnimalRef; className?: string;
-  /** 'menu' : ligne de menu texte « Coordonnées de la famille » au lieu de l'icône. */
-  variante?: 'icone' | 'menu';
+  /** 'menu' : ligne de menu texte ; 'bouton' : icône + libellé (fiche portée). */
+  variante?: 'icone' | 'menu' | 'bouton';
   onOuvert?: () => void;
 }) {
   const [loading, setLoading] = useState(false);
@@ -32,13 +34,20 @@ export default function ContactAcquereurButton({ animal, className = '', variant
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<ContactAcquereur>({});
   const [saving, setSaving] = useState(false);
+  const [erreur, setErreur] = useState('');
+  const [reservationId, setReservationId] = useState<string | null>(null);
+  const reserve = animal.statut === 'reserve';
+  const libelle = reserve ? 'Futur propriétaire' : 'Propriétaire';
 
   async function handleOpen() {
     setLoading(true);
     try {
-      const { contact: c, editable: e } = await fetchContactAcquereur(animal);
+      const r = reserve ? await fetchContactReservation(animal.id) : { ...(await fetchContactAcquereur(animal)), reservationId: null };
+      const { contact: c, editable: e } = r;
+      setReservationId(r.reservationId);
       setContact(c);
-      setEditable(e);
+      setEditable(reserve ? e && !!r.reservationId : e);
+      setErreur('');
       setForm(c);
       setEditing(false);
       setOpen(true);
@@ -55,9 +64,12 @@ export default function ContactAcquereurButton({ animal, className = '', variant
         const v = (form[k] ?? '').trim();
         if (v) cleaned[k] = v;
       });
-      await saveContactAcquereurManuel(animal.id, cleaned);
+      if (reserve && reservationId) await saveContactReservation(reservationId, cleaned);
+      else await saveContactAcquereurManuel(animal.id, cleaned);
       setContact(cleaned);
       setEditing(false);
+    } catch (e) {
+      setErreur(`Enregistrement impossible : ${(e as Error).message}`);
     } finally {
       setSaving(false);
     }
@@ -71,11 +83,19 @@ export default function ContactAcquereurButton({ animal, className = '', variant
       {variante === 'menu' ? (
         <button type="button" onClick={async () => { await handleOpen(); onOuvert?.(); }} disabled={loading}
           className={`w-full text-left px-3 py-2 text-sm text-[#1F2A2E] hover:bg-gray-50 disabled:opacity-50 ${className}`}>
-          {loading ? 'Chargement…' : 'Coordonnées de la famille'}
+          {loading ? 'Chargement…' : libelle}
+        </button>
+      ) : variante === 'bouton' ? (
+        <button type="button" onClick={handleOpen} disabled={loading}
+          className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-xs font-semibold text-[#0C5C6C] hover:bg-[#0C5C6C]/10 transition-colors disabled:opacity-50 ${className}`}>
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.6} viewBox="0 0 24 24" aria-hidden>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 6.75c0 8.28 6.72 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.37c0-.52-.35-.97-.85-1.09l-4.42-1.1a1.12 1.12 0 00-1.17.42l-.97 1.29a1.12 1.12 0 01-1.21.38 12.04 12.04 0 01-7.14-7.14 1.12 1.12 0 01.38-1.21l1.29-.97c.36-.27.52-.73.42-1.17l-1.1-4.42a1.13 1.13 0 00-1.09-.85H4.5A2.25 2.25 0 002.25 4.5v2.25z" />
+          </svg>
+          {loading ? 'Chargement…' : libelle}
         </button>
       ) : (
         <button type="button" onClick={handleOpen} disabled={loading}
-          title="Coordonnées du propriétaire" aria-label="Coordonnées du propriétaire"
+          title={`Coordonnées — ${libelle}`} aria-label={`Coordonnées — ${libelle}`}
           className={`shrink-0 w-8 h-8 rounded-md flex items-center justify-center text-[#0C5C6C] hover:bg-[#0C5C6C]/10 transition-colors disabled:opacity-50 ${className}`}>
           {loading ? '…' : (
             <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.6} viewBox="0 0 24 24" aria-hidden>
@@ -92,7 +112,7 @@ export default function ContactAcquereurButton({ animal, className = '', variant
             onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-1">
               <h3 className="font-bold text-[#1F2A2E] text-base" style={{ fontFamily: 'Galey, sans-serif' }}>
-                Coordonnées — {animal.nom ?? 'Animal'}
+                {libelle} — {animal.nom ?? 'Animal'}
               </h3>
               {editable && !editing && (
                 <button onClick={() => setEditing(true)} className="text-xs font-semibold text-[#0C5C6C] shrink-0">
@@ -102,12 +122,15 @@ export default function ContactAcquereurButton({ animal, className = '', variant
             </div>
             {editable && (
               <p className="text-[11px] text-gray-400 mb-3">
-                {editing
-                  ? "Le propriétaire n'a pas (ou plus) de compte actif — corrigez si vous avez une info plus récente."
-                  : 'Propriétaire sans compte actif : coordonnées modifiables si besoin.'}
+                {reserve
+                  ? 'Fiche client de la réservation : reprise automatiquement à la cession.'
+                  : editing
+                    ? "Le propriétaire n'a pas (ou plus) de compte actif — corrigez si vous avez une info plus récente."
+                    : 'Propriétaire sans compte actif : coordonnées modifiables si besoin.'}
               </p>
             )}
 
+            {erreur && <p className="text-xs text-red-600 mb-2" role="alert">{erreur}</p>}
             {editing ? (
               <div className="space-y-2 mb-4">
                 <div className="grid grid-cols-2 gap-2">
@@ -134,7 +157,7 @@ export default function ContactAcquereurButton({ animal, className = '', variant
                 </div>
               </div>
             ) : aucune ? (
-              <p className="text-sm text-gray-500 mb-4">Aucune coordonnée enregistrée pour cet animal.</p>
+              <p className="text-sm text-gray-500 mb-4">{reserve && !reservationId ? 'Aucune réservation active pour cet animal.' : 'Aucune coordonnée enregistrée pour cet animal.'}</p>
             ) : (
               <div className="rounded-xl bg-gray-50 border border-gray-200 p-3 text-sm space-y-1 mb-4">
                 {nomComplet && <p><span className="text-gray-500">Nom : </span>{nomComplet}</p>}

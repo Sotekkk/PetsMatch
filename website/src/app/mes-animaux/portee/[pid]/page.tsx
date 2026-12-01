@@ -21,6 +21,7 @@ import {
   type Echeance, type PointVigilance, type SuiviPoids,
 } from '@/lib/portee-suivi';
 import Icone from '@/components/portee/Icone';
+import ContactAcquereurButton from '@/components/animaux/ContactAcquereurButton';
 import CourbesPortee from '@/components/portee/CourbesPortee';
 import PeseeCollectiveModal from '@/components/portee/PeseeCollectiveModal';
 import { AlimentationModal, ObservationModal, ReglagesPorteeModal } from '@/components/portee/PorteeFormulaires';
@@ -721,8 +722,8 @@ function CarteChiot({ c, s, couleur, href }: { c: ChiotDetail; s: SuiviPoids; co
   const sorti = sit.ton === 'sorti' || sit.ton === 'decede';
   const tonTexte = sit.ton === 'decede' ? 'text-gray-500' : sit.ton === 'sorti' ? 'text-[#4B5A60]' : sit.ton === 'reserve' ? 'text-[#A3610B]' : sit.ton === 'conserve' ? 'text-[#0C5C6C]' : 'text-[#3F7A2E]';
   return (
-    <Link href={href}
-      className={`group rounded-xl overflow-hidden border transition-colors flex flex-col ${sit.ton === 'decede' ? 'bg-gray-50 border-gray-200 grayscale opacity-75' : sit.ton === 'sorti' ? 'bg-[#FAFBFB] border-dashed border-gray-300' : 'bg-white border-gray-200 hover:border-[#0C5C6C]'}`}>
+    <div className={`rounded-xl overflow-hidden border transition-colors flex flex-col ${sit.ton === 'decede' ? 'bg-gray-50 border-gray-200 grayscale opacity-75' : sit.ton === 'sorti' ? 'bg-[#FAFBFB] border-dashed border-gray-300' : 'bg-white border-gray-200 hover:border-[#0C5C6C]'}`}>
+    <Link href={href} className="flex-1 flex flex-col">
       <div className="relative aspect-[4/3] bg-[#EDF2F2] flex items-center justify-center text-[#8B9FA1]">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {c.photo_url ? <img src={thumbUrl(c.photo_url, 480)} alt="" className="w-full h-full object-cover" /> : <Icone nom="patte" className="w-10 h-10" />}
@@ -746,6 +747,13 @@ function CarteChiot({ c, s, couleur, href }: { c: ChiotDetail; s: SuiviPoids; co
         </div>
       </div>
     </Link>
+    {/* Coordonnées du client : futur propriétaire (réservé) ou propriétaire (cédé). */}
+    {(c.statut === 'reserve' || c.statut === 'sorti') && (
+      <div className="px-2 pb-2 -mt-1 flex justify-end">
+        <ContactAcquereurButton animal={c} variante="bouton" />
+      </div>
+    )}
+    </div>
   );
 }
 

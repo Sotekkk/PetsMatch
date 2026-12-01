@@ -135,6 +135,46 @@ export async function fetchContactAcquereur(a: AnimalRef): Promise<ContactAcquer
   return { contact: c, editable: !hasLiveProfile };
 }
 
+/**
+ * Futur propriétaire d'un animal réservé : la réservation active est la fiche
+ * client de référence (reprise telle quelle par la cession, CessionModal).
+ * Compte PetsMatch du réservataire : ses coordonnées de profil font foi (non
+ * modifiables par l'éleveur). Annulée : plus d'association active, la ligne
+ * reste dans l'historique. Miroir appli : fetchContactReservation.
+ */
+export async function fetchContactReservation(animalId: string): Promise<ContactAcquereurResult & { reservationId: string | null }> {
+  const { data: r } = await supabase.from('reservations_animaux')
+    .select('id, prenom, nom, tel, email, adresse, uid_acquereur')
+    .eq('animal_id', animalId).eq('statut', 'active')
+    .order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (!r) return { contact: {}, editable: false, reservationId: null };
+  const c: ContactAcquereur = {};
+  const put = (k: keyof ContactAcquereur, v: unknown) => { const t = (v ?? '').toString().trim(); if (t && !c[k]) c[k] = t; };
+  let profilActif = false;
+  if (r.uid_acquereur) {
+    const { data: p } = await supabase.from('user_profiles_complet')
+      .select('firstname, lastname, phone_number, email_contact, adresse, rue, code_postal, ville')
+      .eq('uid', r.uid_acquereur).eq('profile_type', 'particulier').maybeSingle();
+    if (p) {
+      profilActif = true;
+      put('prenom', p.firstname); put('nom', p.lastname); put('tel', p.phone_number); put('email', p.email_contact);
+      put('adresse', adresseComplete(p.adresse, p.code_postal, p.ville, p.rue));
+    }
+  }
+  // Ancien format : `nom` = nom complet sans prénom séparé.
+  put('prenom', r.prenom); put('nom', r.nom); put('tel', r.tel); put('email', r.email); put('adresse', r.adresse);
+  return { contact: c, editable: !profilActif, reservationId: r.id as string };
+}
+
+/** Complète / corrige la fiche client de la réservation (reprise à la cession). */
+export async function saveContactReservation(reservationId: string, data: ContactAcquereur) {
+  const { error } = await supabase.from('reservations_animaux').update({
+    prenom: data.prenom ?? null, nom: data.nom ?? null, tel: data.tel ?? null,
+    email: data.email ?? null, adresse: data.adresse ?? null, updated_at: new Date().toISOString(),
+  }).eq('id', reservationId);
+  if (error) throw new Error(error.message);
+}
+
 /** Enregistre la correction manuelle de l'éleveur (pertinent seulement quand
  * l'acquéreur n'a pas de compte PetsMatch actif). */
 export async function saveContactAcquereurManuel(animalId: string, data: ContactAcquereur) {

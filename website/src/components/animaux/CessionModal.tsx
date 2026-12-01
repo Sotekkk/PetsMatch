@@ -738,8 +738,10 @@ Céder quand même ?`)) return;
 
   // Cession éleveur : prénom + nom + email + téléphone + adresse obligatoires.
   const reqMark = isReCession ? '' : ' *';
+  // Adresse postale complète : rue + code postal + ville (miroir appli : _adresseComplete).
+  const adresseIncomplete = !!adresse.trim() && !/\b\d{4,5}\b/.test(adresse);
   const detailsValid = !!dateCession && !!nom.trim() && (isReCession || (
-    !!prenom.trim() && !!email.trim() && !!tel.trim() && !!adresse.trim() &&
+    !!prenom.trim() && !!email.trim() && !!tel.trim() && !!adresse.trim() && !adresseIncomplete &&
     (!sterilRequise || (parseInt(sterilAgeMois, 10) || 0) > 0)
   ));
 
@@ -941,6 +943,9 @@ Céder quand même ?`)) return;
                   onChange={e => manual ? onAdresseChange(e.target.value) : setAdresse(e.target.value)}
                   readOnly={!!searchResult && !manual}
                   className={`w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-[#0C5C6C] ${searchResult && !manual ? 'bg-gray-50' : ''}`} />
+                {!isReCession && adresseIncomplete && (
+                  <p className="text-xs text-[#B45309] mt-1">Adresse incomplète : indiquez aussi le code postal et la ville.</p>
+                )}
                 {manual && adressSuggestions.length > 0 && (
                   <div className="absolute z-10 top-full left-0 right-0 mt-1 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden">
                     {adressSuggestions.map((s, i) => (

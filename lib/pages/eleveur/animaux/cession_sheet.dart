@@ -1282,13 +1282,16 @@ class _CessionSheetState extends State<CessionSheet> {
   // rappels de stérilisation). Pour une re-cession particulier, seul le nom.
   String _req(String label) => widget.isReCession && label != 'Nom' ? label : '$label *';
 
+  /// Adresse postale complète : rue + code postal + ville (miroir site : adresseIncomplete).
+  bool get _adresseComplete => RegExp(r'\b\d{4,5}\b').hasMatch(_adresseCtrl.text);
+
   bool _detailsValid() {
     if (_nomCtrl.text.trim().isEmpty) return false;
     if (widget.isReCession) return true;
     if (_prenomCtrl.text.trim().isEmpty) return false;
     if (_emailCtrl.text.trim().isEmpty) return false;
     if (_telCtrl.text.trim().isEmpty) return false;
-    if (_adresseCtrl.text.trim().isEmpty) return false;
+    if (_adresseCtrl.text.trim().isEmpty || !_adresseComplete) return false;
     if (_sterilisationRequise &&
         (int.tryParse(_sterilAgeCtrl.text.trim()) ?? 0) <= 0) return false;
     return true;
@@ -1586,6 +1589,9 @@ class _CessionSheetState extends State<CessionSheet> {
               onChanged: (_) => setState(() {}),
               decoration: _inputDec('Adresse de l\'acquéreur'),
             )),
+            if (!widget.isReCession && _adresseCtrl.text.trim().isNotEmpty && !_adresseComplete)
+              const Padding(padding: EdgeInsets.only(top: 4), child: Text('Adresse incomplète : indiquez aussi le code postal et la ville.',
+                  style: TextStyle(fontFamily: 'Galey', fontSize: 12, color: Color(0xFFB45309)))),
             if (!widget.isReCession) ...[
               const SizedBox(height: 10),
               _FieldBlock('Prix (€)', child: TextField(

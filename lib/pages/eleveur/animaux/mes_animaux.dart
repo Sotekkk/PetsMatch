@@ -2230,7 +2230,8 @@ class _AnimalCard extends StatelessWidget {
     ]);
 
     final actions = Row(mainAxisSize: MainAxisSize.min, children: [
-      if (statut == 'sorti')
+      // Futur propriétaire (réservé) ou propriétaire (cédé).
+      if (statut == 'sorti' || statut == 'reserve')
         SizedBox(width: 36, height: 36, child: Center(child: ContactAcquereurButton(animal: data, size: 18))),
       if (_aDesActions)
         IconButton(

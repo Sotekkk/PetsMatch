@@ -184,6 +184,45 @@ Future<AcquereurContact> fetchContactAcquereur(
   return AcquereurContact(out, !hasLiveProfile);
 }
 
+/// Futur propriétaire d'un animal réservé : la réservation active est la fiche
+/// client de référence (reprise telle quelle par la cession, CessionSheet).
+/// Compte PetsMatch du réservataire : ses coordonnées de profil font foi (non
+/// modifiables par l'éleveur). Annulée : plus d'association active, la ligne
+/// reste dans l'historique. Miroir site : fetchContactReservation.
+Future<(AcquereurContact, String?)> fetchContactReservation(SupabaseClient supa, String animalId) async {
+  final r = await supa.from('reservations_animaux')
+      .select('id, prenom, nom, tel, email, adresse, uid_acquereur')
+      .eq('animal_id', animalId).eq('statut', 'active')
+      .order('created_at', ascending: false).limit(1).maybeSingle();
+  if (r == null) return (const AcquereurContact({}, false), null);
+  final out = <String, String>{};
+  void put(String k, dynamic v) {
+    final t = (v ?? '').toString().trim();
+    if (t.isNotEmpty && (out[k] ?? '').isEmpty) out[k] = t;
+  }
+  var profilActif = false;
+  final uid = (r['uid_acquereur'] ?? '').toString();
+  if (uid.isNotEmpty) {
+    final p = await supa.from('user_profiles_complet')
+        .select('firstname, lastname, phone_number, email_contact, adresse, rue, code_postal, ville')
+        .eq('uid', uid).eq('profile_type', 'particulier').maybeSingle();
+    if (p != null) {
+      profilActif = true;
+      put('prenom', p['firstname']); put('nom', p['lastname']); put('tel', p['phone_number']); put('email', p['email_contact']);
+      put('adresse', adresseComplete(p['adresse'], p['code_postal'], p['ville'], rue: p['rue']));
+    }
+  }
+  put('prenom', r['prenom']); put('nom', r['nom']); put('tel', r['tel']); put('email', r['email']); put('adresse', r['adresse']);
+  return (AcquereurContact(out, !profilActif), r['id'].toString());
+}
+
+/// Complète / corrige la fiche client de la réservation (reprise à la cession).
+Future<void> saveContactReservation(SupabaseClient supa, String reservationId, Map<String, String> data) =>
+    supa.from('reservations_animaux').update({
+      'prenom': data['prenom'], 'nom': data['nom'], 'tel': data['tel'], 'email': data['email'], 'adresse': data['adresse'],
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', reservationId);
+
 /// Enregistre la correction manuelle de l'éleveur (uniquement pertinent quand
 /// l'acquéreur n'a pas de compte PetsMatch actif).
 Future<void> saveContactAcquereurManuel(
@@ -226,23 +265,33 @@ Future<void> _openUri(BuildContext context, Uri uri) async {
 /// Ouvre la fiche « Coordonnées » de la famille (même feuille que le bouton),
 /// depuis un menu d'actions.
 Future<void> afficherContactAcquereur(BuildContext context, Map<String, dynamic> animal) async {
-  AcquereurContact c;
-  try {
-    c = await fetchContactAcquereur(Supabase.instance.client, animal);
-  } catch (_) {
-    c = const AcquereurContact({}, false);
-  }
+  final (c, resaId) = await _chargerContact(animal);
   if (!context.mounted) return;
   // ignore: invalid_use_of_protected_member
-  await _ContactAcquereurButtonState()._showSheet(context, animal, c);
+  await _ContactAcquereurButtonState()._showSheet(context, animal, c, resaId);
 }
+
+/// Réservé : fiche client de la réservation ; cédé : propriétaire.
+Future<(AcquereurContact, String?)> _chargerContact(Map<String, dynamic> animal) async {
+  try {
+    if (animal['statut'] == 'reserve') return await fetchContactReservation(Supabase.instance.client, animal['id'].toString());
+    return (await fetchContactAcquereur(Supabase.instance.client, animal), null);
+  } catch (_) {
+    return (const AcquereurContact({}, false), null);
+  }
+}
+
+/// « Futur propriétaire » (réservé) ou « Propriétaire » (cédé).
+String libelleContactClient(Map<String, dynamic> animal) => animal['statut'] == 'reserve' ? 'Futur propriétaire' : 'Propriétaire';
 
 class ContactAcquereurButton extends StatefulWidget {
   final Map<String, dynamic> animal;
   final Color color;
   final double size;
+  /// Icône + libellé (« Futur propriétaire » / « Propriétaire ») au lieu de l'icône seule.
+  final bool avecLibelle;
   const ContactAcquereurButton({
-    super.key, required this.animal, this.color = _teal, this.size = 18,
+    super.key, required this.animal, this.color = _teal, this.size = 18, this.avecLibelle = false,
   });
 
   @override
@@ -254,20 +303,17 @@ class _ContactAcquereurButtonState extends State<ContactAcquereurButton> {
 
   Future<void> _open() async {
     setState(() => _loading = true);
-    AcquereurContact c;
-    try {
-      c = await fetchContactAcquereur(Supabase.instance.client, widget.animal);
-    } catch (_) {
-      c = const AcquereurContact({}, false);
-    }
+    final (c, resaId) = await _chargerContact(widget.animal);
     if (!mounted) return;
     setState(() => _loading = false);
     if (!context.mounted) return;
-    await _showSheet(context, widget.animal, c);
+    await _showSheet(context, widget.animal, c, resaId);
   }
 
-  Future<void> _showSheet(BuildContext context, Map<String, dynamic> animal, AcquereurContact initial) async {
-    var c = initial;
+  Future<void> _showSheet(BuildContext context, Map<String, dynamic> animal, AcquereurContact initial, String? reservationId) async {
+    final reserve = animal['statut'] == 'reserve';
+    // Réservé sans réservation active : rien à modifier.
+    var c = reserve && reservationId == null ? AcquereurContact(initial.data, false) : initial;
     var editing = false;
     final nom = animal['nom'] as String? ?? 'l\'animal';
     final prenomCtrl = TextEditingController(text: c.prenom);
@@ -291,7 +337,7 @@ class _ContactAcquereurButtonState extends State<ContactAcquereurButton> {
               Center(child: Container(width: 40, height: 4, margin: const EdgeInsets.only(bottom: 14),
                   decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2)))),
               Row(children: [
-                Expanded(child: Text('Coordonnées — $nom',
+                Expanded(child: Text('${libelleContactClient(animal)} — $nom',
                     style: const TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w800, fontSize: 15, color: _dark))),
                 if (c.editable && !editing)
                   TextButton.icon(
@@ -304,9 +350,11 @@ class _ContactAcquereurButtonState extends State<ContactAcquereurButton> {
               if (c.editable) ...[
                 const SizedBox(height: 2),
                 Text(
-                  editing
-                      ? 'Le propriétaire n\'a pas (ou plus) de compte actif — corrigez si vous avez une info plus récente.'
-                      : 'Propriétaire sans compte actif : coordonnées modifiables si besoin.',
+                  reserve
+                      ? 'Fiche client de la réservation : reprise automatiquement à la cession.'
+                      : editing
+                          ? 'Le propriétaire n\'a pas (ou plus) de compte actif — corrigez si vous avez une info plus récente.'
+                          : 'Propriétaire sans compte actif : coordonnées modifiables si besoin.',
                   style: TextStyle(fontFamily: 'Galey', fontSize: 11, color: Colors.grey.shade500),
                 ),
               ],
@@ -339,7 +387,11 @@ class _ContactAcquereurButtonState extends State<ContactAcquereurButton> {
                         'adresse': adresseCtrl.text.trim(),
                       }..removeWhere((_, v) => v.isEmpty);
                       try {
-                        await saveContactAcquereurManuel(Supabase.instance.client, animal['id'] as String, data);
+                        if (reserve && reservationId != null) {
+                          await saveContactReservation(Supabase.instance.client, reservationId, data);
+                        } else {
+                          await saveContactAcquereurManuel(Supabase.instance.client, animal['id'] as String, data);
+                        }
                         c = AcquereurContact(data, true);
                         setSheet(() { editing = false; saving = false; });
                       } catch (e) {
@@ -358,7 +410,7 @@ class _ContactAcquereurButtonState extends State<ContactAcquereurButton> {
                 ]),
               ] else ...[
                 if (c.isEmpty)
-                  Text('Aucune coordonnée enregistrée pour cet animal.',
+                  Text(reserve && reservationId == null ? 'Aucune réservation active pour cet animal.' : 'Aucune coordonnée enregistrée pour cet animal.',
                       style: TextStyle(fontFamily: 'Galey', fontSize: 13, color: Colors.grey.shade600))
                 else ...[
                   if ([c.prenom, c.nom].where((e) => e.isNotEmpty).isNotEmpty)
@@ -443,13 +495,25 @@ class _ContactAcquereurButtonState extends State<ContactAcquereurButton> {
 
   @override
   Widget build(BuildContext context) {
+    final libelle = libelleContactClient(widget.animal);
+    if (widget.avecLibelle) {
+      return TextButton.icon(
+        onPressed: _loading ? null : _open,
+        icon: _loading
+            ? SizedBox(width: widget.size - 4, height: widget.size - 4, child: CircularProgressIndicator(strokeWidth: 2, color: widget.color))
+            : Icon(Icons.contact_phone_outlined, size: widget.size, color: widget.color),
+        label: Text(libelle, style: TextStyle(fontFamily: 'Galey', fontSize: 12.5, fontWeight: FontWeight.w700, color: widget.color)),
+        style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8), minimumSize: const Size(0, 32),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+      );
+    }
     return IconButton(
       onPressed: _loading ? null : _open,
       icon: _loading
           ? SizedBox(width: widget.size - 2, height: widget.size - 2,
               child: CircularProgressIndicator(strokeWidth: 2, color: widget.color))
           : Icon(Icons.contact_phone_outlined, size: widget.size, color: widget.color),
-      tooltip: 'Coordonnées du propriétaire',
+      tooltip: 'Coordonnées — $libelle',
       visualDensity: VisualDensity.compact,
       constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
       padding: EdgeInsets.zero,
