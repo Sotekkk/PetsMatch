@@ -13,6 +13,7 @@ import { useActiveProfile } from '@/hooks/useActiveProfile';
 import ArriveeDepartModal, { type SejourPension } from '@/components/pension/ArriveeDepartModal';
 import AccepterSejourModal from '@/components/pension/AccepterSejourModal';
 import FinalisationSejourModal from '@/components/pension/FinalisationSejourModal';
+import TachesPensionJour from '@/components/pension/TachesPensionJour';
 import { Kpi, Section, EnteteAccueil, Tuile, Icone } from '@/components/dashboard/kit';
 
 const TEAL = '#0C5C6C';
@@ -38,6 +39,7 @@ export default function PensionDashboard({ nom, avatar }: { nom: string; avatar:
   const uid = user?.uid ?? '';
   const pid = useActiveProfile();
   const [loading, setLoading] = useState(true);
+  const [nbProtocoles, setNbProtocoles] = useState<number | null>(null);
   const [sejours, setSejours] = useState<Sejour[]>([]);
   const [logements, setLogements] = useState<Logement[]>([]);
   const [taches, setTaches] = useState<Tache[]>([]);
@@ -216,6 +218,11 @@ export default function PensionDashboard({ nom, avatar }: { nom: string; avatar:
             {/* Arrivées / départs et animaux présents : cartes du haut (pas de bloc en doublon). */}
             <div className="grid lg:grid-cols-2 gap-5 items-start">
               <div className="contents">
+                {/* Protocoles des pensionnaires présents : valider, attribuer à un employé. */}
+                <Section titre="Protocoles du jour" icone={<Icone nom="valide" taille={18} />} compteur={nbProtocoles ?? undefined}
+                  action={<Link href="/pension/taches" className="text-sm font-semibold text-[#0C5C6C] hover:underline">Toutes →</Link>}>
+                  {uid && <TachesPensionJour compact proUid={uid} proProfileId={pid || null} monUid={uid} monProfileId={pid || null} onChange={setNbProtocoles} />}
+                </Section>
                 <Section titre="Tâches et soins à faire" icone={<Icone nom="valide" taille={18} />} compteur={taches.length}
                   action={<Link href="/mes-taches" className="text-sm font-semibold text-[#0C5C6C] hover:underline">Mes tâches →</Link>}>
                   {taches.length === 0 ? <p className="text-sm text-gray-400">Rien à faire pour l&apos;instant.</p> : (

@@ -5,6 +5,7 @@
 // tableaux de bord (widgets/dashboard/dashboard_kit.dart).
 // Miroir site : website/src/components/dashboard/PensionDashboard.tsx.
 
+import 'package:PetsMatch/pages/pro/pension_taches_jour_page.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
@@ -41,6 +42,8 @@ class _PensionDashboardState extends State<PensionDashboard> {
   List<Map<String, dynamic>> _sejours = [];
   List<Map<String, dynamic>> _logements = [];
   List<Map<String, dynamic>> _taches = [];
+  int? _nbProtocoles;
+  int _cleProtocoles = 0;
   List<Map<String, dynamic>> _incidents = [];
   // Demandes de séjour des clients (à accepter / refuser).
   List<Map<String, dynamic>> _demandes = [];
@@ -58,6 +61,7 @@ class _PensionDashboardState extends State<PensionDashboard> {
       List<Map<String, dynamic>>.from((r as List).map((e) => Map<String, dynamic>.from(e as Map)));
 
   Future<void> _charger() async {
+    _cleProtocoles++; // carte « Protocoles du jour » relue avec le reste
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) { setState(() => _loading = false); return; }
     final now = DateTime.now();
@@ -317,6 +321,21 @@ class _PensionDashboardState extends State<PensionDashboard> {
   // Tâches et soins -------------------------------------------------------
 
   Widget _tachesSection() {
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      // Protocoles des pensionnaires présents : valider, attribuer à un employé.
+      DashCarte(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        DashTitre('Protocoles du jour', icone: Icons.fact_check_outlined, compteur: _nbProtocoles ?? 0,
+            trailing: DashLien('Toutes', onTap: () => _go(const PensionTachesJourPage()))),
+        const SizedBox(height: 6),
+        PensionTachesJour(key: ValueKey(_cleProtocoles), compact: true,
+            onChange: (n) { if (mounted && n != _nbProtocoles) setState(() => _nbProtocoles = n); }),
+      ])),
+      const SizedBox(height: 12),
+      _tachesElevageSection(),
+    ]);
+  }
+
+  Widget _tachesElevageSection() {
     return DashCarte(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       DashTitre('Tâches et soins à faire', icone: Icons.checklist_rtl_outlined, compteur: _taches.length,
           trailing: DashLien('Mes tâches', onTap: () => _go(const PensionMesTachesPage()))),

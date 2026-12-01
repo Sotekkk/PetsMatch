@@ -1,4 +1,5 @@
 import 'package:PetsMatch/pages/pro/registre_pension_page.dart' show RegistrePensionPage;
+import 'package:PetsMatch/pages/pro/pension_taches_jour_page.dart';
 import 'package:PetsMatch/utils/cloisonnement_profils.dart';
 import 'package:PetsMatch/utils/messaging_helper.dart';
 import 'package:PetsMatch/pages/rdv_consignes_page.dart';
@@ -302,6 +303,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
     final chaleurs = type == 'chaleurs_groupe';
     final source = data['profil_source']?.toString() ?? 'eleveur';
     final planning = !chaleurs && (source == 'eleveur' || source == 'association');
+    final pension = !chaleurs && source == 'pension';
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -330,6 +332,17 @@ class _NotificationsPageState extends State<NotificationsPage> {
                   _ouvrirAnimalNotif(it['animalId'].toString(), repro: chaleurs);
                 },
               ),
+          ],
+          if (pension) ...[
+            const SizedBox(height: 10),
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const PensionTachesJourPage()));
+              },
+              style: FilledButton.styleFrom(backgroundColor: teal),
+              child: const Text('Valider / attribuer les tâches', style: TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700)),
+            ),
           ],
           if (planning) ...[
             const SizedBox(height: 10),

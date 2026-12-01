@@ -2605,7 +2605,7 @@ function NotifGroupeDialog({ notif, onClose }: { notif: Notif; onClose: () => vo
   const lien = (id: string) => `/mes-animaux/${id}${chaleurs ? '?tab=repro' : soin ? `?tab=sante${data.table ? `&cat=${data.table}` : ''}` : ''}`;
   const source = data.profil_source ?? 'eleveur';
   const planning = chaleurs || soin ? null
-    : source === 'pension' ? '/elevage/planning?profilSource=pension'
+    : source === 'pension' ? '/pension/taches'
     : source === 'eleveur' || source === 'association' ? '/elevage/planning' : null;
   const aller = (href: string) => { onClose(); router.push(href); };
   return (
@@ -2635,7 +2635,7 @@ function NotifGroupeDialog({ notif, onClose }: { notif: Notif; onClose: () => vo
         <div className="flex gap-2 mt-4">
           <button onClick={onClose} className="flex-1 py-2.5 rounded-xl text-sm font-semibold border border-gray-200 text-gray-600">Fermer</button>
           {planning && (
-            <button onClick={() => aller(planning)} className="flex-1 py-2.5 rounded-xl text-sm font-semibold text-white bg-[#0C5C6C]">Voir le planning</button>
+            <button onClick={() => aller(planning)} className="flex-1 py-2.5 rounded-xl text-sm font-semibold text-white bg-[#0C5C6C]">{source === 'pension' ? 'Valider / attribuer' : 'Voir le planning'}</button>
           )}
         </div>
       </div>

@@ -83,7 +83,7 @@ exports.sendProtocolesDuJour = functions
 
         const taches = await supabaseSelect("plan_taches",
             "select=id,label,type_acte,etape_id,date_prevue,animal_id,animal_nom,lieu,uid_eleveur," +
-            "eleveur_profile_id,profile_id,assigned_to,assigned_profile_id,profil_source" +
+            "eleveur_profile_id,profile_id,assigned_to,assigned_profile_id,profil_source,pension_entree_id" +
             "&statut=in.(en_attente,reporte)" +
             `&date_prevue=lte.${today}&date_prevue=gte.${isoJour(debut)}` +
             "&order=date_prevue.asc&limit=20000");
@@ -110,7 +110,19 @@ exports.sendProtocolesDuJour = functions
                 proprietes.get(k).push(p);
             }
         }
+        // Pension : tâches d'un séjour terminé (sorti, annulé) — logement
+        // (nettoyage, repas…) ou pensionnaire — plus rappelées : l'animal
+        // est parti, il n'y a plus rien à faire.
+        const sejours = new Map();
+        const idsSejours = [...new Set(taches.map((t) => t.pension_entree_id).filter(Boolean).map(String))];
+        for (let i = 0; i < idsSejours.length; i += 150) {
+            const lot = idsSejours.slice(i, i + 150).map(encodeURIComponent).join(",");
+            for (const e of await supabaseSelect("pension_entrees", `select=id,statut&id=in.(${lot})`)) {
+                sejours.set(String(e.id), e.statut || "");
+            }
+        }
         const present = (t) => {
+            if (t.pension_entree_id && sejours.get(String(t.pension_entree_id)) !== "en_pension") return false;
             if (!t.animal_id) return true;
             const a = animaux.get(String(t.animal_id));
             if (!a || HORS.includes(a.statut || "")) return false;
