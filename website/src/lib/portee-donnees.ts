@@ -75,10 +75,19 @@ async function trouverParent(chiot: ChiotDetail, sexe: 'male' | 'femelle', idCon
     row = data as Row | null;
   }
   if (!row && chiot.uid_eleveur && (puce || nom)) {
-    let q = supabase.from('animaux').select('id, nom, race, photo_url').eq('uid_eleveur', chiot.uid_eleveur).eq('sexe', sexe);
-    q = puce ? q.eq('identification', puce) : q.ilike('nom', nom);
-    const { data } = await q.limit(1);
-    row = ((data ?? []) as Row[])[0] ?? null;
+    // Animaux de l'élevage : puce (sans espaces ni casse), sinon nom ou nom
+    // de pedigree — une puce saisie autrement sur les petits ne doit pas
+    // empêcher de retrouver le parent par son nom.
+    const { data } = await supabase.from('animaux')
+      .select('id, nom, nom_pedigree, sexe, identification, race, photo_url')
+      .eq('uid_eleveur', chiot.uid_eleveur).neq('id', chiot.id).limit(2000);
+    const norm = (v: unknown) => t(v).replace(/\s+/g, '').toUpperCase();
+    const bas = (v: unknown) => t(v).toLowerCase();
+    const candidats = ((data ?? []) as (Row & { nom_pedigree: string | null; sexe: string | null; identification: string | null })[])
+      .filter(a => !a.sexe || a.sexe.toLowerCase().startsWith(sexe === 'male' ? 'm' : 'f'));
+    row = (puce ? candidats.find(a => norm(a.identification) === norm(puce)) : undefined)
+      ?? (nom ? candidats.find(a => bas(a.nom) === bas(nom) || bas(a.nom_pedigree) === bas(nom)) : undefined)
+      ?? null;
   }
   if (!row && !nom) return null;
   return { id: row?.id ?? null, nom: t(row?.nom) || nom, race: row?.race ?? race, photo_url: row?.photo_url ?? null, sexe };

@@ -65,10 +65,26 @@ Future<ParentPortee?> _trouverParent(Map<String, dynamic> chiot, bool male, Stri
     }
     final eleveur = _t(chiot['uid_eleveur']);
     if (row == null && eleveur.isNotEmpty && (puce.isNotEmpty || nom.isNotEmpty)) {
-      var q = _supa.from('animaux').select('id, nom, race, photo_url').eq('uid_eleveur', eleveur).eq('sexe', male ? 'male' : 'femelle');
-      q = puce.isNotEmpty ? q.eq('identification', puce) : q.ilike('nom', nom);
-      final l = await q.limit(1);
-      row = l.isNotEmpty ? Map<String, dynamic>.from(l.first) : null;
+      // Animaux de l'élevage : puce (sans espaces ni casse), sinon nom ou nom
+      // de pedigree — une puce saisie autrement sur les petits ne doit pas
+      // empêcher de retrouver le parent par son nom.
+      final l = List<Map<String, dynamic>>.from(await _supa.from('animaux')
+          .select('id, nom, nom_pedigree, sexe, identification, race, photo_url')
+          .eq('uid_eleveur', eleveur).neq('id', chiot['id'].toString()).limit(2000));
+      String norm(Object? v) => _t(v).replaceAll(RegExp(r'\s+'), '').toUpperCase();
+      String bas(Object? v) => _t(v).toLowerCase();
+      final candidats = l.where((a) {
+        final sx = _t(a['sexe']).toLowerCase();
+        return sx.isEmpty || sx.startsWith(male ? 'm' : 'f');
+      }).toList();
+      Map<String, dynamic>? trouve(bool Function(Map<String, dynamic>) f) {
+        for (final a in candidats) {
+          if (f(a)) return a;
+        }
+        return null;
+      }
+      row = (puce.isNotEmpty ? trouve((a) => norm(a['identification']) == norm(puce)) : null)
+          ?? (nom.isNotEmpty ? trouve((a) => bas(a['nom']) == bas(nom) || bas(a['nom_pedigree']) == bas(nom)) : null);
     }
   } catch (_) {}
   if (row == null && nom.isEmpty) return null;
