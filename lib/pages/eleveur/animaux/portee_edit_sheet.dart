@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:PetsMatch/utils/animaux_profil.dart' show animauxProfil;
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:PetsMatch/main.dart' show User_Info;
@@ -82,17 +83,14 @@ class _PorteeEditSheetState extends State<PorteeEditSheet> {
   Future<void> _loadExistants() async {
     setState(() => _loadingExistants = true);
     try {
-      final supa = Supabase.instance.client;
       final override = widget.eleveurUidOverride;
-      final pid = User_Info.activeProfileId;
-      var q = supa.from('animaux')
-          .select('id, nom, sexe, espece, race, identification, date_naissance, photo_url')
-          .eq('uid_eleveur', override ?? User_Info.uid)
-          .or('statut.is.null,statut.eq.present');
       // Le profil actif de l'employé n'est pas celui de l'employeur : on ne
-      // filtre par profile_id que pour l'utilisateur lui-même.
-      if (override == null && pid.isNotEmpty) q = q.eq('profile_id', pid);
-      final rows = await q;
+      // filtre par profil que pour l'utilisateur lui-même. Animaux dont le
+      // profil est propriétaire (pas ceux d'un autre profil du compte).
+      final pid = override == null ? User_Info.activeProfileId : '';
+      final rows = await animauxProfil(override ?? User_Info.uid, pid,
+          'id, nom, sexe, espece, race, identification, date_naissance, photo_url',
+          filtre: (q) => q.or('statut.is.null,statut.eq.present'));
       if (mounted) setState(() {
         _animauxExistants = List<Map<String, dynamic>>.from(rows as List);
         _loadingExistants = false;

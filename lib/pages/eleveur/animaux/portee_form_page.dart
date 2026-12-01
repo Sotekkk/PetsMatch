@@ -1,4 +1,5 @@
 import 'package:PetsMatch/utils/poids.dart';
+import 'package:PetsMatch/utils/animaux_profil.dart' show animauxProfil;
 import 'package:PetsMatch/utils/reproducteurs.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -233,13 +234,10 @@ class _PorteeFormPageState extends State<PorteeFormPage> {
     // Animaux existants de l'éleveur
     try {
       final pid = widget.profileIdOverride ?? User_Info.activeProfileId;
-      var q = _supa
-          .from('animaux')
-          .select('id, nom, nom_pedigree, sexe, espece, race, identification, date_naissance, photo_url, statut, reproducteur, is_retraite, destination, sterilise')
-          .eq('uid_eleveur', uid)
-          .or('statut.is.null,statut.eq.present');
-      if (pid.isNotEmpty) q = q.eq('profile_id', pid);
-      final rows = await q;
+      // Animaux dont le profil est propriétaire (pas ceux d'un autre profil du compte).
+      final rows = await animauxProfil(uid, pid,
+          'id, nom, nom_pedigree, sexe, espece, race, identification, date_naissance, photo_url, statut, reproducteur, is_retraite, destination, sterilise',
+          filtre: (q) => q.or('statut.is.null,statut.eq.present'));
       if (mounted) setState(() {
         _animauxExistants = List<Map<String, dynamic>>.from(rows as List);
         _loading = false;

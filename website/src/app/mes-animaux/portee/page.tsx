@@ -1,5 +1,6 @@
 'use client';
 
+import { animauxProfil } from '@/lib/animaux-profil';
 import { poidsKg } from '@/lib/poids';
 import { resoudreEmployeur, type EmployeurContexte } from '@/lib/employeur-contexte';
 import { useEffect, useState } from 'react';
@@ -187,31 +188,22 @@ export default function PorteePage() {
   async function loadMaleAnimals() {
     if (!user) return;
     setLoadingMales(true);
-    let qm = supabase.from('animaux')
-      .select('id, nom, nom_pedigree, sexe, espece, race, identification, date_naissance, photo_url, statut, reproducteur, is_retraite, destination, sterilise')
-      .eq('uid_eleveur', proprioUid)
-      .eq('espece', espece)
-      .eq('sexe', 'male').eq('reproducteur', true)
-      .or('statut.is.null,statut.eq.present');
-    if (proprioProfileId) qm = qm.eq('profile_id', proprioProfileId) as typeof qm;
-    const { data } = await qm.order('nom');
+    // Animaux dont le profil est propriétaire (pas ceux d'un autre profil du compte).
+    const data = await animauxProfil(proprioUid, proprioProfileId,
+      'id, nom, nom_pedigree, sexe, espece, race, identification, date_naissance, photo_url, statut, reproducteur, is_retraite, destination, sterilise',
+      q => q.eq('espece', espece).eq('sexe', 'male').eq('reproducteur', true).or('statut.is.null,statut.eq.present'));
     // Reproducteurs actifs uniquement (lib/reproducteurs) — un parent extérieur se saisit
-    setMyMales(((data ?? []) as (ExistingAnimal & Parameters<typeof estReproducteurEligible>[0])[]).filter(estReproducteurEligible));
+    setMyMales(((data ?? []) as unknown as (ExistingAnimal & Parameters<typeof estReproducteurEligible>[0])[]).filter(estReproducteurEligible));
     setLoadingMales(false);
   }
 
   async function loadFemelleAnimals() {
     if (!user) return;
     setLoadingFemelles(true);
-    let qf = supabase.from('animaux')
-      .select('id, nom, nom_pedigree, sexe, espece, race, identification, date_naissance, photo_url, statut, reproducteur, is_retraite, destination, sterilise')
-      .eq('uid_eleveur', proprioUid)
-      .eq('espece', espece)
-      .eq('sexe', 'femelle').eq('reproducteur', true)
-      .or('statut.is.null,statut.eq.present');
-    if (proprioProfileId) qf = qf.eq('profile_id', proprioProfileId) as typeof qf;
-    const { data } = await qf.order('nom');
-    setMyFemelles(((data ?? []) as (ExistingAnimal & Parameters<typeof estReproducteurEligible>[0])[]).filter(estReproducteurEligible));
+    const data = await animauxProfil(proprioUid, proprioProfileId,
+      'id, nom, nom_pedigree, sexe, espece, race, identification, date_naissance, photo_url, statut, reproducteur, is_retraite, destination, sterilise',
+      q => q.eq('espece', espece).eq('sexe', 'femelle').eq('reproducteur', true).or('statut.is.null,statut.eq.present'));
+    setMyFemelles(((data ?? []) as unknown as (ExistingAnimal & Parameters<typeof estReproducteurEligible>[0])[]).filter(estReproducteurEligible));
     setLoadingFemelles(false);
   }
 

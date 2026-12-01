@@ -1,4 +1,5 @@
 import 'package:PetsMatch/utils/ages_plausibles.dart';
+import 'package:PetsMatch/utils/animaux_profil.dart' show animauxProfil;
 import 'package:share_plus/share_plus.dart';
 import 'package:PetsMatch/utils/cr_pdf_proprietaire.dart' show telechargerCompteRenduProprietaire;
 import 'package:PetsMatch/utils/cloisonnement_profils.dart';
@@ -1116,21 +1117,29 @@ class _AnimalFichePageState extends State<AnimalFichePage> with SingleTickerProv
     }
   }
 
+  // Parents tels qu'enregistrés (report sur la portée à l'enregistrement).
+  static const _kChampsParents = ['nom_pere', 'puce_pere', 'race_pere', 'nom_pedigree_pere', 'date_naissance_pere',
+      'nom_mere', 'puce_mere', 'race_mere', 'nom_pedigree_mere', 'date_naissance_mere'];
+  List<String> _parentsAvant = const [];
+  String _porteeIdFiche = '';
+  List<String> _valeursParents(Map d) => [
+        for (final k in _kChampsParents)
+          () {
+            final v = (d[k]?.toString() ?? '').trim();
+            return k.startsWith('date_') && v.length >= 10 ? v.substring(0, 10) : v;
+          }(),
+      ];
+
   Future<void> _loadMesAnimaux() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return;
     try {
+      // Animaux dont le profil actif est propriétaire (pas ceux d'un autre
+      // profil du compte : association, particulier…).
       final pid = User_Info.activeProfileId;
-      var maleQ = _supa.from('animaux')
-          .select('id, nom, nom_pedigree, identification, race, photo_url, date_naissance')
-          .eq('uid_eleveur', uid).eq('sexe', 'male');
-      if (pid.isNotEmpty) maleQ = maleQ.eq('profile_id', pid);
-      final males = await maleQ.order('nom');
-      var femelleQ = _supa.from('animaux')
-          .select('id, nom, nom_pedigree, identification, race, photo_url, date_naissance')
-          .eq('uid_eleveur', uid).eq('sexe', 'femelle');
-      if (pid.isNotEmpty) femelleQ = femelleQ.eq('profile_id', pid);
-      final femelles = await femelleQ.order('nom');
+      const cols = 'id, nom, nom_pedigree, identification, race, photo_url, date_naissance';
+      final males = await animauxProfil(uid, pid, cols, filtre: (q) => q.eq('sexe', 'male'));
+      final femelles = await animauxProfil(uid, pid, cols, filtre: (q) => q.eq('sexe', 'femelle'));
       if (mounted) setState(() {
         _mesMales = List<Map<String, dynamic>>.from(males);
         _mesFemelles = List<Map<String, dynamic>>.from(femelles);
@@ -1272,6 +1281,8 @@ class _AnimalFichePageState extends State<AnimalFichePage> with SingleTickerProv
     _causeMort = (d['cause_mort'] as String?) ?? '';
     _dateEntree      = _parseDate(d['date_entree']);
     _dateNaissanceMere = _parseDate(d['date_naissance_mere']);
+    _parentsAvant = _valeursParents(d);
+    _porteeIdFiche = d['portee_id']?.toString() ?? '';
     _dateSortie      = _parseDate(d['date_sortie']);
     // Cession
     _uidAcquereur          = d['uid_acquereur'] as String?;
@@ -1469,6 +1480,21 @@ class _AnimalFichePageState extends State<AnimalFichePage> with SingleTickerProv
       };
 
       await _supa.from('animaux').upsert(data);
+      // Parents corrigés sur un petit d'une portée : reportés sur ses frères et
+      // sœurs (même portée = mêmes parents). Seuls les champs modifiés.
+      if (_porteeIdFiche.isNotEmpty && _parentsAvant.isNotEmpty) {
+        final maintenant = _valeursParents(data);
+        final maj = <String, dynamic>{};
+        for (var i = 0; i < _kChampsParents.length; i++) {
+          if (maintenant[i] != _parentsAvant[i]) maj[_kChampsParents[i]] = maintenant[i].isEmpty ? null : maintenant[i];
+        }
+        if (maj.isNotEmpty) {
+          try {
+            await _supa.from('animaux').update(maj).eq('portee_id', _porteeIdFiche).neq('id', data['id'].toString());
+          } catch (_) {}
+        }
+        _parentsAvant = maintenant;
+      }
       // Personnes autorisées : écrit à part — la colonne n'existe qu'une fois
       // migration_personnes_autorisees.sql passée (ne bloque pas l'enregistrement).
       try {

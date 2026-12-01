@@ -79,12 +79,16 @@ async function trouverParent(chiot: ChiotDetail, sexe: 'male' | 'femelle', idCon
     // de pedigree — une puce saisie autrement sur les petits ne doit pas
     // empêcher de retrouver le parent par son nom.
     const { data } = await supabase.from('animaux')
-      .select('id, nom, nom_pedigree, sexe, identification, race, photo_url')
+      .select('id, nom, nom_pedigree, sexe, identification, race, photo_url, profile_id')
       .eq('uid_eleveur', chiot.uid_eleveur).neq('id', chiot.id).limit(2000);
     const norm = (v: unknown) => t(v).replace(/\s+/g, '').toUpperCase();
     const bas = (v: unknown) => t(v).toLowerCase();
-    const candidats = ((data ?? []) as (Row & { nom_pedigree: string | null; sexe: string | null; identification: string | null })[])
-      .filter(a => !a.sexe || a.sexe.toLowerCase().startsWith(sexe === 'male' ? 'm' : 'f'));
+    // Même profil que les petits d'abord : un homonyme d'un autre profil du
+    // compte (association…) ne prend pas la place du vrai parent.
+    const profil = t((chiot as { profile_id?: string | null }).profile_id);
+    const candidats = ((data ?? []) as (Row & { nom_pedigree: string | null; sexe: string | null; identification: string | null; profile_id: string | null })[])
+      .filter(a => !a.sexe || a.sexe.toLowerCase().startsWith(sexe === 'male' ? 'm' : 'f'))
+      .sort((a, b) => (profil && t(a.profile_id) === profil ? 0 : 1) - (profil && t(b.profile_id) === profil ? 0 : 1));
     row = (puce ? candidats.find(a => norm(a.identification) === norm(puce)) : undefined)
       ?? (nom ? candidats.find(a => bas(a.nom) === bas(nom) || bas(a.nom_pedigree) === bas(nom)) : undefined)
       ?? null;

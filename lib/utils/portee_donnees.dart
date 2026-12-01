@@ -69,8 +69,14 @@ Future<ParentPortee?> _trouverParent(Map<String, dynamic> chiot, bool male, Stri
       // de pedigree — une puce saisie autrement sur les petits ne doit pas
       // empêcher de retrouver le parent par son nom.
       final l = List<Map<String, dynamic>>.from(await _supa.from('animaux')
-          .select('id, nom, nom_pedigree, sexe, identification, race, photo_url')
+          .select('id, nom, nom_pedigree, sexe, identification, race, photo_url, profile_id')
           .eq('uid_eleveur', eleveur).neq('id', chiot['id'].toString()).limit(2000));
+      // Même profil que les petits d'abord : un homonyme d'un autre profil du
+      // compte (association…) ne prend pas la place du vrai parent.
+      final profil = _t(chiot['profile_id']);
+      if (profil.isNotEmpty) {
+        l.sort((a, b) => (_t(a['profile_id']) == profil ? 0 : 1).compareTo(_t(b['profile_id']) == profil ? 0 : 1));
+      }
       String norm(Object? v) => _t(v).replaceAll(RegExp(r'\s+'), '').toUpperCase();
       String bas(Object? v) => _t(v).toLowerCase();
       final candidats = l.where((a) {

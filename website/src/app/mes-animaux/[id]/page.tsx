@@ -1,5 +1,6 @@
 'use client';
 
+import { animauxProfil } from '@/lib/animaux-profil';
 import { annulerPortee, apercuAnnulationPortee } from '@/lib/annuler-portee';
 import { profilPourAnimal } from '@/lib/cloisonnement-profils';
 import { poserRappelAgenda } from '@/lib/rappel-agenda';
@@ -58,6 +59,8 @@ import { COLS_FORFAIT_SOUSCRIT, libelleCompteurs } from '@/lib/forfait-education
 import { cocherTacheExercice } from '@/lib/exercice-tache';
 import { cibleRegistre, moiIntervenant } from '@/lib/registre-source';
 // ─── Types ───────────────────────────────────────────────────────────────────
+
+const CHAMPS_PARENTS = ['nom_pere', 'puce_pere', 'race_pere', 'nom_pedigree_pere', 'date_naissance_pere', 'nom_mere', 'puce_mere', 'race_mere', 'nom_pedigree_mere', 'date_naissance_mere'] as const;
 
 interface Animal {
   id: string; nom?: string; nom_pedigree?: string; espece?: string; espece_autre?: string; race?: string; sexe?: string;
@@ -2897,6 +2900,9 @@ function AnimalFichePageInner() {
     return () => { cancelled = true; };
   }, [animal.uid_eleveur, user]);
   const steriliseSavedRef = useRef(false);
+  // Parents tels qu'enregistrés : corrigés sur un petit d'une portée, ils
+  // sont reportés sur ses frères et sœurs (même portée = mêmes parents).
+  const parentsSavedRef = useRef('');
   // Poids lu à l'ouverture : seul un poids modifié est renvoyé à l'enregistrement.
   const poidsSavedRef = useRef<number | null>(null);
   const [breeds, setBreeds] = useState<string[]>([]);
@@ -3007,6 +3013,7 @@ function AnimalFichePageInner() {
     if (data) {
       setAnimal(data as Animal);
       steriliseSavedRef.current = data.sterilise === true;
+      parentsSavedRef.current = JSON.stringify(CHAMPS_PARENTS.map(k => String((data as Record<string, unknown>)[k] ?? '').trim()));
       poidsSavedRef.current = poidsKg(data.poids);
       supabase.from('animaux_proprietes').select('uid_proprio')
         .eq('animal_id', id).is('date_fin', null).maybeSingle()
@@ -3485,13 +3492,14 @@ function AnimalFichePageInner() {
 
   useEffect(() => {
     if (!user || !isEleveur || !ownerUid) return;
-    supabase.from('animaux').select('id, nom, nom_pedigree, identification, race, photo_url, date_naissance')
-      .eq('uid_eleveur', ownerUid).eq('sexe', 'femelle').order('nom')
-      .then(({ data }) => setMesFemelles((data ?? []) as {id:string;nom:string;nom_pedigree?:string;identification?:string;race?:string;photo_url?:string;date_naissance?:string}[]));
-    supabase.from('animaux').select('id, nom, nom_pedigree, identification, race, photo_url, date_naissance')
-      .eq('uid_eleveur', ownerUid).eq('sexe', 'male').order('nom')
-      .then(({ data }) => setMesMales((data ?? []) as {id:string;nom:string;nom_pedigree?:string;identification?:string;race?:string;photo_url?:string;date_naissance?:string}[]));
-  }, [user, isEleveur, ownerUid]);
+    // Parents proposés : animaux dont le profil de la fiche (sinon le profil
+    // actif) est propriétaire — pas ceux d'un autre profil du compte (association…).
+    type Parent = {id:string;nom:string;nom_pedigree?:string;identification?:string;race?:string;photo_url?:string;date_naissance?:string};
+    const profil = (animal as { profile_id?: string | null }).profile_id || (ownerUid === user.uid ? activeProfileId : null);
+    const cols = 'id, nom, nom_pedigree, identification, race, photo_url, date_naissance';
+    animauxProfil<Parent>(ownerUid, profil, cols, q => q.eq('sexe', 'femelle')).then(setMesFemelles).catch(() => {});
+    animauxProfil<Parent>(ownerUid, profil, cols, q => q.eq('sexe', 'male')).then(setMesMales).catch(() => {});
+  }, [user, isEleveur, ownerUid, activeProfileId, (animal as { profile_id?: string | null }).profile_id]);
 
   // ── Sauvegarde identité
   async function approveVetAcces(grantId: string) {
@@ -3611,6 +3619,19 @@ function AnimalFichePageInner() {
         if (declareSteril) updatePayload.sterilisation_declaree_at = new Date().toISOString();
         const { error } = await supabase.from('animaux').update(updatePayload).eq('id', id);
         if (error) throw error;
+        // Parents corrigés sur un petit d'une portée : mêmes parents pour toute la portée.
+        const porteeId = String((animal as { portee_id?: string | null }).portee_id ?? '');
+        if (porteeId && parentsSavedRef.current) {
+          // Seuls les champs modifiés sont reportés (un champ vide ici n'efface
+          // pas ce que les autres petits ont déjà).
+          const avant = JSON.parse(parentsSavedRef.current) as string[];
+          const maj: Record<string, unknown> = {};
+          CHAMPS_PARENTS.forEach((k, i) => {
+            const v = String((animal as unknown as Record<string, unknown>)[k] ?? '').trim();
+            if (v !== avant[i]) maj[k] = v || null;
+          });
+          if (Object.keys(maj).length) await supabase.from('animaux').update(maj).eq('portee_id', porteeId).neq('id', id);
+        }
         // Personnes autorisées : écrit à part (colonne ajoutée par migration_personnes_autorisees.sql).
         try {
           await supabase.from('animaux').update({
