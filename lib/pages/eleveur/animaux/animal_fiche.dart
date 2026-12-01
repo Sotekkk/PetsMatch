@@ -2,6 +2,7 @@ import 'package:PetsMatch/utils/ages_plausibles.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:PetsMatch/utils/cr_pdf_proprietaire.dart' show telechargerCompteRenduProprietaire;
 import 'package:PetsMatch/utils/cloisonnement_profils.dart';
+import 'package:PetsMatch/utils/statut_animal.dart';
 import 'package:PetsMatch/utils/poids.dart';
 import 'package:PetsMatch/utils/choisir_date.dart';
 import 'package:PetsMatch/utils/recuperation_animal.dart' show verifierPuce, showRecuperationAnimal, inviterAcquereur;
@@ -30,6 +31,7 @@ import 'package:intl/intl.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:PetsMatch/pages/eleveur/animaux/mes_animaux.dart';
+import 'package:PetsMatch/pages/eleveur/animaux/portee_dashboard_page.dart';
 import 'package:PetsMatch/pages/eleveur/animaux/portee_form_page.dart';
 import 'package:PetsMatch/utils/annuler_portee.dart';
 import 'package:PetsMatch/pages/eleveur/animaux/cession_sheet.dart';
@@ -303,6 +305,23 @@ class _AnimalFichePageState extends State<AnimalFichePage> with SingleTickerProv
 
   bool _pedigree = false;
   bool _isRetraite = false;
+  /// Destination (vente, reproduction, retraite…) : utils/statut_animal.dart.
+  /// Changée à part, jamais par l'enregistrement de la fiche.
+  Map<String, dynamic> _destinationData = const {};
+
+  Future<void> _changerDestination(String vers) async {
+    final id = widget.animalId;
+    if (id == null) return;
+    try {
+      final r = await Supabase.instance.client.from('animaux').update({'destination': vers}).eq('id', id)
+          .select('destination, reproducteur, is_retraite, portee_id, sexe').maybeSingle();
+      if (r != null && mounted) {
+        setState(() { _destinationData = Map<String, dynamic>.from(r); _isRetraite = r['is_retraite'] == true; });
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(messageRefusDestination(e))));
+    }
+  }
   final _clubRegistreCtrl   = TextEditingController();
   final _pedigreeNumeroCtrl = TextEditingController();
   DateTime? _dateNaissance;
@@ -1200,6 +1219,10 @@ class _AnimalFichePageState extends State<AnimalFichePage> with SingleTickerProv
     _intervalleChaleursCustom = d['intervalle_chaleurs_jours'] as int?;
     _sterilise = d['sterilise'] ?? false;
     _isRetraite = d['is_retraite'] ?? false;
+    _destinationData = {
+      'destination': d['destination'], 'reproducteur': d['reproducteur'], 'is_retraite': d['is_retraite'],
+      'portee_id': d['portee_id'], 'sexe': d['sexe'], 'statut': d['statut'],
+    };
     _typePoil = d['type_poil'] as String?;
     _pedigree = d['pedigree'] ?? false;
     _clubRegistreCtrl.text    = d['club_registre']    ?? '';
@@ -1427,7 +1450,6 @@ class _AnimalFichePageState extends State<AnimalFichePage> with SingleTickerProv
         'date_naissance':      _dateNaissance?.toIso8601String(),
         'age_estime':          widget.isAssociation ? _ageEstime : false,
         'statut':              _statut,
-        'is_retraite':         _isRetraite,
         'date_entree':         _dateEntree?.toIso8601String(),
         'provenance_nom':      _provenanceNomCtrl.text.trim(),
         'provenance_qualite':  _provenanceQualite,
@@ -1944,7 +1966,6 @@ class _AnimalFichePageState extends State<AnimalFichePage> with SingleTickerProv
         'destinataire_adresse': _destinataireAdresseCtrl.text.trim(),
         'cause_mort':           _causeMort,
         'circonstances_deces':  _statut == 'decede' && _circonstancesDecesCtrl.text.trim().isNotEmpty ? _circonstancesDecesCtrl.text.trim() : null,
-        'is_retraite':          _isRetraite,
         'updated_at':           DateTime.now().toUtc().toIso8601String(),
       }).eq('id', animalId);
 
@@ -2503,8 +2524,9 @@ class _AnimalFichePageState extends State<AnimalFichePage> with SingleTickerProv
           )),
         ));
       }
+      // Réservation : petits destinés à la vente seulement (règle aussi vérifiée par la base).
       if (_statut != 'reserve' && _statut != 'sorti'
-          && _statut != 'decede' && _statut != 'cession_en_cours') {
+          && _statut != 'decede' && _statut != 'cession_en_cours' && estAPlacer(_destinationData)) {
         actions.add(_QuickAction(
           icon: Icons.bookmark_add_outlined,
           label: 'Réserver',
@@ -3065,7 +3087,7 @@ class _IdentiteTab extends StatelessWidget {
                   _dateField(context),
                   _sexeField(),
                   _steriliseField(),
-                  _retraiteField(),
+                  if (s.widget.animalId != null) _destinationField(),
                   if (_hasPoil) _poilField(),
                   _field(_tailleLabel, s._tailleCtrl, inputType: const TextInputType.numberWithOptions(decimal: true)),
                   if (_hasPoids) _field('Poids (kg)', s._poidsCtrl, inputType: const TextInputType.numberWithOptions(decimal: true)),
@@ -3894,26 +3916,31 @@ class _IdentiteTab extends StatelessWidget {
     );
   }
 
-  Widget _retraiteField() {
+  /// Destination de l'animal : seule saisie, la base aligne « reproducteur » /
+  /// « retraite », annonces et réservations (migration_destination_animaux.sql).
+  /// « Retraité » n'est proposé qu'à un reproducteur.
+  Widget _destinationField() {
+    final d = s._destinationData;
+    final choix = changementsDestination({...d, 'statut': s._statut});
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('En retraite reproductive',
-                style: TextStyle(fontFamily: 'Galey', fontSize: 13, color: Color(0xFF6F767B))),
-            if (s._isRetraite)
-              const Text('Arrêt de la reproduction',
-                  style: TextStyle(fontFamily: 'Galey', fontSize: 10, color: Color(0xFFB45309))),
-          ]),
-          Switch(
-            value: s._isRetraite,
-            activeColor: const Color(0xFFB45309),
-            onChanged: (v) => s.setState(() => s._isRetraite = v),
+      child: Row(children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Destination', style: TextStyle(fontFamily: 'Galey', fontSize: 13, color: Color(0xFF6F767B))),
+          Text(libelleDestination(d), style: const TextStyle(fontFamily: 'Galey', fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF1F2A2E))),
+        ])),
+        if (choix.isNotEmpty && !s.widget.readOnly)
+          PopupMenuButton<String>(
+            tooltip: 'Changer la destination',
+            onSelected: s._changerDestination,
+            itemBuilder: (_) => [
+              for (final (vers, label) in choix)
+                PopupMenuItem(value: vers, child: Text(label, style: const TextStyle(fontFamily: 'Galey', fontSize: 14))),
+            ],
+            child: const Padding(padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Text('Modifier', style: TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700, color: Color(0xFF0C5C6C)))),
           ),
-        ],
-      ),
+      ]),
     );
   }
 
@@ -5921,7 +5948,7 @@ class _ReproListState extends State<_ReproList> {
                       onCreerPortee: (isGestation && !widget.readOnly && _porteeACreer(d)) ? () => _creerPortee(id) : null,
                       onVoirPortee: (isGestation && (d['portee_id']?.toString() ?? '').isNotEmpty)
                           ? () => Navigator.push(context, MaterialPageRoute(
-                              builder: (_) => MesAnimauxPage(porteeId: d['portee_id'].toString())))
+                              builder: (_) => PorteeDashboardPage(porteeId: d['portee_id'].toString())))
                           : null,
                       onAnnulerPortee: (isGestation && !widget.readOnly && (d['portee_id']?.toString() ?? '').isNotEmpty)
                           ? () => _annulerPortee(id)
@@ -10218,7 +10245,7 @@ class _AddSaillieDialogState extends State<_AddSaillieDialog> {
       // Élevage propriétaire de la fiche (pas forcément l'utilisateur connecté :
       // cogérant, salarié)
       final animal = await Supabase.instance.client.from('animaux')
-          .select('uid_eleveur, reproducteur, is_retraite, sterilise, statut')
+          .select('uid_eleveur, reproducteur, is_retraite, destination, sterilise, statut')
           .eq('id', widget.animalId).maybeSingle();
       final uid = (animal?['uid_eleveur'] as String?) ?? FirebaseAuth.instance.currentUser?.uid ?? '';
       final results = await Future.wait([

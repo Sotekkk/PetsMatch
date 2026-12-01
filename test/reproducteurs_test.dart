@@ -6,7 +6,12 @@ void main() {
     test('chiot (non coché Reproducteur) : exclu', () {
       final chiot = {'sexe': 'male', 'statut': 'present', 'reproducteur': false, 'portee_id': 'p1'};
       expect(estReproducteurEligible(chiot), isFalse);
-      expect(raisonNonEligible(chiot), contains('Reproducteur'));
+      expect(raisonNonEligible(chiot), contains('reproduction'));
+    });
+    test('futur reproducteur : pas encore éligible', () {
+      final futur = {'sexe': 'femelle', 'statut': 'present', 'reproducteur': true, 'destination': 'futur_reproducteur'};
+      expect(estReproducteurEligible(futur), isFalse);
+      expect(raisonNonEligible(futur), contains('futur'));
     });
     test('animal cédé : exclu', () {
       final cede = {'sexe': 'male', 'statut': 'sorti', 'reproducteur': true};

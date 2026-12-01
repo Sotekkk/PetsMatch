@@ -188,7 +188,7 @@ export default function PorteePage() {
     if (!user) return;
     setLoadingMales(true);
     let qm = supabase.from('animaux')
-      .select('id, nom, nom_pedigree, sexe, espece, race, identification, date_naissance, photo_url, statut, reproducteur, is_retraite, sterilise')
+      .select('id, nom, nom_pedigree, sexe, espece, race, identification, date_naissance, photo_url, statut, reproducteur, is_retraite, destination, sterilise')
       .eq('uid_eleveur', proprioUid)
       .eq('espece', espece)
       .eq('sexe', 'male').eq('reproducteur', true)
@@ -204,7 +204,7 @@ export default function PorteePage() {
     if (!user) return;
     setLoadingFemelles(true);
     let qf = supabase.from('animaux')
-      .select('id, nom, nom_pedigree, sexe, espece, race, identification, date_naissance, photo_url, statut, reproducteur, is_retraite, sterilise')
+      .select('id, nom, nom_pedigree, sexe, espece, race, identification, date_naissance, photo_url, statut, reproducteur, is_retraite, destination, sterilise')
       .eq('uid_eleveur', proprioUid)
       .eq('espece', espece)
       .eq('sexe', 'femelle').eq('reproducteur', true)
@@ -745,7 +745,7 @@ export default function PorteePage() {
                     </div>
                   )}
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">Poids (kg)</label>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">Poids de naissance (kg)</label>
                     <input type="number" className={iSmCls} value={row.poids ?? ''}
                       onChange={e => updateRow(i, 'poids', e.target.value)} placeholder="kg" />
                   </div>

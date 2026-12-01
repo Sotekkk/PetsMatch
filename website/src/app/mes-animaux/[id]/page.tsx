@@ -34,6 +34,7 @@ import HealthSection, { HealthPanel } from '@/components/animaux/HealthSection';
 import { SANTE_COULEURS } from '@/lib/sante-couleurs';
 import CessionModal, { type Reservation } from '@/components/animaux/CessionModal';
 import ReservationModal from '@/components/animaux/ReservationModal';
+import { estAPlacer, type AnimalStatut } from '@/lib/statut-animal';
 import { uploadBlob, uploadDocument as uploadDocToStorage } from '@/lib/upload-media';
 import { resolveAcquereurProfileId } from '@/lib/acquereur-profile';
 import ImageCropModal from '@/components/ImageCropModal';
@@ -2153,7 +2154,7 @@ function SuiviReproTab({ isMale, espece, race, uidEleveur, animalId, userId, ani
     let annule = false;
     (async () => {
       const { data: a } = await supabase.from('animaux')
-        .select('uid_eleveur, reproducteur, is_retraite, sterilise, statut').eq('id', animalId).maybeSingle();
+        .select('uid_eleveur, reproducteur, is_retraite, destination, sterilise, statut').eq('id', animalId).maybeSingle();
       const uid = (a?.uid_eleveur as string | undefined) ?? uidEleveur ?? userId;
       if (!uid) return;
       const sexePartenaire = isMale ? 'femelle' : 'male';
@@ -2406,7 +2407,7 @@ function SuiviReproTab({ isMale, espece, race, uidEleveur, animalId, userId, ani
                     {!!r.portee_id && (
                       <div className="flex flex-wrap items-center gap-3 mt-1" onClick={ev => ev.stopPropagation()}>
                         <span className="text-xs font-semibold text-gray-500">Portée créée</span>
-                        <a href={`/mes-animaux?sub=bebes&portee=${encodeURIComponent(String(r.portee_id))}`}
+                        <a href={`/mes-animaux/portee/${encodeURIComponent(String(r.portee_id))}`}
                           className="text-xs font-bold text-[#0C5C6C] hover:underline">Voir la portée →</a>
                         {!readOnly && (
                           <button type="button" className="text-xs text-red-600 hover:underline"
@@ -4428,7 +4429,8 @@ function AnimalFichePageInner() {
               className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-500 text-sm transition-colors">
               📊
             </button>
-            {isOwner && !estParticulier && !isCede && animal.statut === 'present' && (
+            {/* Réservation : petits destinés à la vente seulement (règle aussi vérifiée par la base). */}
+            {isOwner && !estParticulier && !isCede && animal.statut === 'present' && estAPlacer(animal as AnimalStatut) && (
               <button onClick={() => setShowReservation(true)}
                 className="text-sm text-amber-700 font-semibold border border-amber-300 rounded-full px-3 py-1.5 hover:bg-amber-50 transition-colors">
                 🔖 Réserver

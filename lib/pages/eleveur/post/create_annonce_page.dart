@@ -2618,7 +2618,7 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
             decoration: BoxDecoration(color: statusColor.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(8)),
-            child: Text(statut == 'disponible' ? 'Dispo' : statut == 'reserve' ? 'Réservé' : 'Vendu',
+            child: Text(statut == 'disponible' ? 'Dispo' : statut == 'reserve' ? 'Réservé' : statut == 'non_disponible' ? 'Non disponible' : 'Vendu',
                 style: TextStyle(fontFamily: 'Galey', fontSize: 11,
                     fontWeight: FontWeight.w600, color: statusColor))),
         ),

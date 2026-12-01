@@ -3968,10 +3968,12 @@ class AddTacheSheet extends StatefulWidget {
   final String? profileId;
   /// Personne pré-sélectionnée dans « Attribuer à ».
   final String? initialEmployeUid;
+  /// Tâche posée depuis le tableau de bord d'une portée : portée déjà choisie.
+  final PorteeRattachement? porteeInitiale;
   const AddTacheSheet({
     super.key,
     required this.day, required this.uid, this.myUid, required this.profilSource,
-    required this.employes, required this.onSaved, this.profileId, this.initialEmployeUid,
+    required this.employes, required this.onSaved, this.profileId, this.initialEmployeUid, this.porteeInitiale,
   });
   @override State<AddTacheSheet> createState() => AddTacheSheetState();
 }
@@ -3990,8 +3992,14 @@ class AddTacheSheetState extends State<AddTacheSheet> {
   bool _chargementDispo = false;
   bool _plusieursJours = false;
 
-  List<PorteeRattachement> get _portees =>
-      _sansPortee ? const [] : porteesDepuis(_dispo ?? const []);
+  List<PorteeRattachement> get _portees {
+    if (_sansPortee) return const [];
+    final l = porteesDepuis(_dispo ?? const []);
+    // Portée ouverte depuis son tableau de bord : proposée même plus âgée.
+    final init = widget.porteeInitiale;
+    if (init != null && init.membres.isNotEmpty && !l.any((p) => p.id == init.id)) return [init, ...l];
+    return l;
+  }
 
   /// Portées : éleveur et association uniquement.
   bool get _sansPortee => widget.profilSource != 'eleveur' && widget.profilSource != 'association';
@@ -4034,6 +4042,10 @@ class AddTacheSheetState extends State<AddTacheSheet> {
     super.initState();
     _dateDebut = widget.day;
     _selectedEmployeUid = widget.initialEmployeUid;
+    if (widget.porteeInitiale != null) {
+      _rattachement = 'portee';
+      _porteeIds = [widget.porteeInitiale!.id];
+    }
   }
 
   @override void dispose() { _titreCtrl.dispose(); _notesCtrl.dispose(); super.dispose(); }

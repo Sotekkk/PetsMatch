@@ -3749,7 +3749,7 @@ class _MesEmployeursPageState extends State<MesEmployeursPage> {
         if (assocIds.isNotEmpty) {
           final assocAnimaux = await _supa.from('animaux')
               .select('id, nom, espece, race, photo_url, uid_eleveur, sexe, '
-                  'portee_id, nom_mere, date_naissance, reproducteur, is_retraite, '
+                  'portee_id, nom_mere, date_naissance, reproducteur, is_retraite, destination, '
                   'identification, statut')
               .inFilter('id', assocIds)
               .not('statut', 'in', '("sorti","decede")') as List;

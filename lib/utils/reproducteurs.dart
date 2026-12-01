@@ -2,21 +2,22 @@
 // Miroir site : website/src/lib/reproducteurs.ts — garder les deux synchronisés.
 // Contrôle serveur : supabase/migration_saillies_reproducteurs_eligibles.sql.
 //
-// Règle : sexe demandé + case « Reproducteur » cochée sur la fiche + présent
-// dans le cheptel (non cédé, non décédé, pas en cours de cession) + ni
-// retraité, ni stérilisé. Le statut commercial (réservé…) n'entre pas en jeu.
+// Règle : sexe demandé + reproducteur ACTIF (destination « reproducteur » :
+// ni futur reproducteur, ni retraité — utils/statut_animal.dart) + présent
+// dans le cheptel (non cédé, non décédé, pas en cours de cession) + non
+// stérilisé. Le statut commercial (réservé…) n'entre pas en jeu.
 // Les historiques (saillies passées) gardent leurs reproducteurs tels quels.
 
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'statut_animal.dart';
 
 const kStatutsHorsCheptel = {
   'sorti', 'decede', 'en_attente_cession', 'cession_en_cours', 'adopte', 'transfere',
 };
 
 bool estReproducteurEligible(Map<String, dynamic> a) =>
-    a['reproducteur'] == true &&
-    a['is_retraite'] != true &&
+    destinationDe(a) == 'reproducteur' &&
     a['sterilise'] != true &&
     !kStatutsHorsCheptel.contains((a['statut'] ?? '').toString());
 
@@ -25,9 +26,11 @@ String? raisonNonEligible(Map<String, dynamic> a) {
   final statut = (a['statut'] ?? '').toString();
   if (statut == 'decede') return 'animal décédé';
   if (kStatutsHorsCheptel.contains(statut)) return 'animal cédé ou en cours de cession';
-  if (a['is_retraite'] == true) return 'reproducteur retraité';
+  final d = destinationDe(a);
+  if (d == 'retraite') return 'reproducteur retraité';
   if (a['sterilise'] == true) return 'animal stérilisé';
-  if (a['reproducteur'] != true) return 'case « Reproducteur » non cochée sur la fiche';
+  if (d == 'futur_reproducteur') return 'futur reproducteur, pas encore validé comme reproducteur actif';
+  if (d != 'reproducteur') return 'animal non destiné à la reproduction';
   return null;
 }
 
@@ -44,7 +47,7 @@ class Reproducteur {
   String get detail => [race, identification, elevage].where((v) => v != null && v.isNotEmpty).join(' · ');
 }
 
-const _selectRepro = 'id, nom, nom_pedigree, race, identification, statut, reproducteur, is_retraite, sterilise, uid_eleveur';
+const _selectRepro = 'id, nom, nom_pedigree, race, identification, statut, reproducteur, is_retraite, destination, sterilise, uid_eleveur';
 
 /// Reproducteurs actifs de l'élevage (filtrés à la source, puis règle complète).
 Future<List<Reproducteur>> chargerReproducteurs({
@@ -257,14 +260,14 @@ class _ReproducteurSheetState extends State<_ReproducteurSheet> {
 }
 
 // ── Parents d'une annonce (« Chercher parmi mes animaux ») ─────────────────
-// Mère : femelles taggées « Reproductrice » ; père : mâles taggés
-// « Reproducteur » (même case `reproducteur` de la fiche). Jamais un animal
+// Mère : femelles reproductrices ; père : mâles reproducteurs (actifs ou
+// retraités — jamais un futur reproducteur, utils/statut_animal.dart). Jamais un animal
 // cédé (statut hors cheptel ou acquéreur renseigné), même si l'ancien tag est
 // resté. Jamais déduit du sexe ou de l'âge. Profil élevage actif uniquement.
 // Miroir site : website/src/lib/reproducteurs.ts (estParentProposable).
 
 bool estParentProposable(Map<String, dynamic> a, String sexe) =>
-    a['reproducteur'] == true &&
+    const ['reproducteur', 'retraite'].contains(destinationDe(a)) &&
     a['sexe'] == sexe &&
     (a['uid_acquereur'] == null || a['uid_acquereur'].toString().isEmpty) &&
     !kStatutsHorsCheptel.contains((a['statut'] ?? '').toString());
@@ -289,7 +292,7 @@ Future<List<Map<String, dynamic>>> chargerParentsProposables({
 Future<bool> parentToujoursProposable(String id, String sexe, {required String uid, String? profileId}) async {
   try {
     var q = Supabase.instance.client.from('animaux')
-        .select('sexe, reproducteur, statut, uid_acquereur').eq('id', id);
+        .select('sexe, reproducteur, is_retraite, destination, statut, uid_acquereur').eq('id', id);
     q = (profileId != null && profileId.isNotEmpty) ? q.eq('profile_id', profileId) : q.eq('uid_eleveur', uid);
     final a = await q.maybeSingle();
     return a != null && estParentProposable(Map<String, dynamic>.from(a), sexe);

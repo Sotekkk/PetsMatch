@@ -13,6 +13,7 @@ import { supabase } from '@/lib/supabase';
 import { uploadBlob, uploadRawFile } from '@/lib/upload-media';
 import ImageCropModal from '@/components/ImageCropModal';
 import { estReproducteurEligible } from '@/lib/reproducteurs';
+import { commercialDe, estAPlacer, presenceDe } from '@/lib/statut-animal';
 
 const PLAN_CONFIG: Record<string, { maxAnnonces: number; dureeDays: number; autoPublish: boolean }> = {
   free:    { maxAnnonces: 0, dureeDays: 30, autoPublish: false },
@@ -257,12 +258,14 @@ function CreerAnnoncePageInner() {
     const porteeId = searchParams.get('portee_id');
     if (!porteeId || !user) return;
     (async () => {
-      const { data: members } = await supabase
+      const { data: tous } = await supabase
         .from('animaux')
-        .select('id, nom, sexe, espece, race, couleur, couleur_yeux, identification, date_naissance, photo_url, nom_pere, puce_pere, nom_mere, puce_mere, race_mere, pedigree_lof')
+        .select('id, nom, sexe, espece, race, couleur, couleur_yeux, identification, date_naissance, photo_url, nom_pere, puce_pere, nom_mere, puce_mere, race_mere, pedigree_lof, statut, destination, reproducteur, is_retraite, portee_id')
         .eq('portee_id', porteeId)
         .eq('uid_eleveur', user.uid);
-      if (!members || members.length === 0) return;
+      // Petits à placer encore présents seulement (ni conservés, ni cédés, ni décédés).
+      const members = (tous ?? []).filter(m => estAPlacer(m) && presenceDe(m) === 'present');
+      if (members.length === 0) return;
       const first = members[0];
 
       // Espèce / Race / Date
@@ -282,7 +285,7 @@ function CreerAnnoncePageInner() {
         couleur: (m.couleur as string) ?? '',
         couleur_yeux: (m.couleur_yeux as string) ?? '',
         prix: '',
-        statut: 'disponible' as const,
+        statut: (commercialDe(m) === 'reserve' ? 'reserve' : 'disponible') as 'disponible' | 'reserve',
         description: '',
         photos: m.photo_url ? [m.photo_url as string] : [],
         isLinked: true,
@@ -539,7 +542,7 @@ function CreerAnnoncePageInner() {
   async function loadAllMales() {
     setLoadingAllMales(true);
     const { data } = await supabase.from('animaux')
-      .select('id, nom, sexe, espece, race, couleur, couleur_yeux, description, identification, photo_url, pedigree_lof, club_registre, statut, reproducteur, is_retraite, sterilise')
+      .select('id, nom, sexe, espece, race, couleur, couleur_yeux, description, identification, photo_url, pedigree_lof, club_registre, statut, reproducteur, is_retraite, destination, sterilise')
       .eq('uid_eleveur', user!.uid).eq('sexe', 'male').eq('reproducteur', true).order('nom');
     // Annonce de saillie : seuls les étalons reproducteurs actifs (lib/reproducteurs)
     setMyAllMales(((data ?? []) as (MyAnimal & Parameters<typeof estReproducteurEligible>[0])[]).filter(estReproducteurEligible));
@@ -1205,7 +1208,7 @@ function CreerAnnoncePageInner() {
     const firstPreview = photos?.previews[0];
     const statut = baby.statut;
     const statusColor = statut === 'disponible' ? 'text-[#6E9E57] bg-[#6E9E57]/10' : statut === 'reserve' ? 'text-amber-600 bg-amber-50' : 'text-gray-500 bg-gray-100';
-    const statusLabel = statut === 'disponible' ? 'Dispo' : statut === 'reserve' ? 'Réservé' : 'Vendu';
+    const statusLabel = statut === 'disponible' ? 'Dispo' : statut === 'reserve' ? 'Réservé' : (statut as string) === 'non_disponible' ? 'Non disponible' : 'Vendu';
     return (
       <div className="flex items-center gap-3 p-3 border border-gray-100 rounded-lg bg-gray-50/50">
         <div className="w-12 h-12 rounded-lg overflow-hidden flex-shrink-0 bg-gray-100 flex items-center justify-center">

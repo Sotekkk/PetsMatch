@@ -235,7 +235,7 @@ class _PorteeFormPageState extends State<PorteeFormPage> {
       final pid = widget.profileIdOverride ?? User_Info.activeProfileId;
       var q = _supa
           .from('animaux')
-          .select('id, nom, nom_pedigree, sexe, espece, race, identification, date_naissance, photo_url, statut, reproducteur, is_retraite, sterilise')
+          .select('id, nom, nom_pedigree, sexe, espece, race, identification, date_naissance, photo_url, statut, reproducteur, is_retraite, destination, sterilise')
           .eq('uid_eleveur', uid)
           .or('statut.is.null,statut.eq.present');
       if (pid.isNotEmpty) q = q.eq('profile_id', pid);
@@ -886,7 +886,7 @@ class _PorteeFormPageState extends State<PorteeFormPage> {
             const SizedBox(width: 10),
           ],
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _label('Poids (kg)'),
+            _label('Poids de naissance (kg)'),
             _textField(row.poids, 'kg'),
           ])),
         ]),

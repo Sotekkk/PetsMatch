@@ -3,10 +3,11 @@ import 'package:PetsMatch/utils/chaleurs_etat.dart';
 import 'package:PetsMatch/pages/eleveur/animaux/acquereur_contact.dart';
 import 'package:PetsMatch/pages/eleveur/animaux/animal_fiche.dart';
 import 'package:PetsMatch/pages/eleveur/animaux/portee_form_page.dart';
+import 'package:PetsMatch/pages/eleveur/animaux/portee_dashboard_page.dart';
+import 'package:PetsMatch/utils/statut_animal.dart';
 import 'package:PetsMatch/pages/eleveur/post/create_annonce_page.dart';
 import 'package:PetsMatch/services/chip_scanner_service.dart';
 import 'package:PetsMatch/services/chaleur_interval_service.dart';
-import 'package:PetsMatch/pages/eleveur/animaux/portee_poids_page.dart';
 import 'package:PetsMatch/pages/eleveur/animaux/portee_soin_sheet.dart';
 import 'package:PetsMatch/pages/eleveur/animaux/portee_edit_sheet.dart';
 import 'package:PetsMatch/pages/eleveur/animaux/suivi_cessions_tab.dart';
@@ -448,26 +449,21 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
     }
   }
 
-  Future<void> _toggleReproducteur(String id, bool current) async {
+  /// Destination choisie par l'éleveur ; la base aligne reproducteur / retraite,
+  /// annonces et réservations (migration_destination_animaux.sql).
+  Future<void> _changerDestination(String id, String vers) async {
     try {
-      await Supabase.instance.client.from('animaux')
-          .update({'reproducteur': !current}).eq('id', id);
-      if (mounted) setState(() {
-        final idx = _animauxData.indexWhere((a) => a['id']?.toString() == id);
-        if (idx >= 0) _animauxData[idx] = {..._animauxData[idx], 'reproducteur': !current};
-      });
-    } catch (_) {}
-  }
-
-  Future<void> _toggleRetraite(String id, bool current) async {
-    try {
-      await Supabase.instance.client.from('animaux')
-          .update({'is_retraite': !current}).eq('id', id);
-      if (mounted) setState(() {
-        final idx = _animauxData.indexWhere((a) => a['id']?.toString() == id);
-        if (idx >= 0) _animauxData[idx] = {..._animauxData[idx], 'is_retraite': !current};
-      });
-    } catch (_) {}
+      final r = await Supabase.instance.client.from('animaux').update({'destination': vers}).eq('id', id)
+          .select('destination, reproducteur, is_retraite').maybeSingle();
+      if (r != null && mounted) {
+        setState(() {
+          final idx = _animauxData.indexWhere((a) => a['id']?.toString() == id);
+          if (idx >= 0) _animauxData[idx] = {..._animauxData[idx], ...r};
+        });
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(messageRefusDestination(e))));
+    }
   }
 
   /// Rend visible / masque ce reproducteur sur le profil public de l'éleveur.
@@ -1289,7 +1285,7 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
       return _animauxData.where((d) {
         final pid = d['portee_id'] as String? ?? '';
         final statut = d['statut'] as String? ?? '';
-        if (pid.isEmpty || d['reproducteur'] == true) return false;
+        if (pid.isEmpty || !estAPlacer(d)) return false;
         if (statut == 'decede' || statut == 'sorti') return false;
         return _filtresCommuns(d);
       }).toList();
@@ -1316,17 +1312,10 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
       final pid = (d['portee_id'] as String?) ?? '';
       if (pid.isNotEmpty) groups.putIfAbsent(pid, () => []).add(d);
     }
-    // Sans recherche ni filtre : on ajoute les frères et sœurs gardés comme reproducteurs
-    if (!_rechercheOuFiltre) {
-      for (final pid in groups.keys.toList()) {
-        final ids = groups[pid]!.map((a) => a['id']).toSet();
-        groups[pid]!.addAll(_animauxData.where((a) {
-          final statut = (a['statut'] as String?) ?? '';
-          return a['portee_id'] == pid && !ids.contains(a['id']) && statut != 'decede'
-              && cedes == (statut == 'sorti');
-        }));
-      }
-    }
+    // Petits à placer seulement (utils/statut_animal.dart) : un petit conservé
+    // (futur reproducteur, conservé hors reproduction) rejoint les
+    // reproducteurs / les présents ; il reste visible dans sa portée de
+    // naissance, sur le tableau de bord de la portée.
     final keys = groups.keys.toList()
       ..sort((a, b) {
         final da = DateTime.tryParse(groups[a]!.first['date_naissance'] as String? ?? '') ?? DateTime(0);
@@ -1406,7 +1395,6 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
       vertical: vertical,
       isBebe: isBebe,
       reproducteur: data['reproducteur'] == true,
-      isRetraite: data['is_retraite'] == true,
       chaleurFlag:  _chaleurFlags[id]  ?? false,
       chaleurAVerifierFlag: _chaleurAVerifierFlags[id] ?? false,
       gestanteFlag: _gestanteFlags[id] ?? false,
@@ -1419,8 +1407,7 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
             })
           : () => _openFiche(context, id, data: data),
       onDelete: cede || id.isEmpty || _estEmploye ? null : () => _deleteAnimal(id),
-      onToggleReproducteur: cede || id.isEmpty || !_peut('write_animaux') ? null : () => _toggleReproducteur(id, data['reproducteur'] == true),
-      onToggleRetraite: cede || id.isEmpty || !_peut('write_animaux') ? null : () => _toggleRetraite(id, data['is_retraite'] == true),
+      onDestination: cede || id.isEmpty || !_peut('write_animaux') ? null : (vers) => _changerDestination(id, vers),
       reproPublic: data['reproducteur_public'] == true,
       onToggleReproPublic: cede || id.isEmpty || _estEmploye ? null : () => _toggleReproPublic(id, data['reproducteur_public'] == true),
     );
@@ -1486,11 +1473,12 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
     );
   }
 
-  /// Toute la portée (présents, cédés, décédés) : la courbe de poids garde
-  /// l'historique complet, cédés et décédés grisés (PorteePoidsPage).
-  List<Map<String, dynamic>> _porteeComplete(String pid) =>
-      _animauxData.where((a) => a['portee_id'] == pid).toList()
-        ..sort((a, b) => (a['nom'] ?? '').toString().compareTo((b['nom'] ?? '').toString()));
+  /// Tableau de bord de la portée (miroir site : `/mes-animaux/portee/[pid]`).
+  void _ouvrirPortee(String pid, {int onglet = 0}) {
+    Navigator.push(context, MaterialPageRoute(
+      builder: (_) => PorteeDashboardPage(porteeId: pid, employeur: _emp, ongletInitial: onglet),
+    )).then((_) => _loadAnimaux());
+  }
 
   Widget _buildPorteeGroupedView(Map<String, List<Map<String, dynamic>>> groups, List<String> visibleKeys,
       {bool cedes = false, required String selection, required ValueChanged<String> onSelect}) {
@@ -1526,20 +1514,22 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
                 child: Row(children: [
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(_titrePortee(first), style: const TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700,
-                        fontSize: 15, color: Color(0xFF1F2A2E))),
-                    const SizedBox(height: 2),
-                    Text(meta, style: TextStyle(fontFamily: 'Galey', fontSize: 12, color: Colors.grey.shade600)),
-                  ])),
-                  if (selection != pid)
-                    OutlinedButton(
-                      onPressed: () => onSelect(pid),
-                      style: OutlinedButton.styleFrom(foregroundColor: _teal, side: const BorderSide(color: _teal),
-                          minimumSize: const Size(0, 36), padding: const EdgeInsets.symmetric(horizontal: 10),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
-                      child: const Text('Voir la portée', style: TextStyle(fontFamily: 'Galey', fontSize: 12.5, fontWeight: FontWeight.w700)),
-                    ),
+                  Expanded(child: InkWell(
+                    onTap: () => _ouvrirPortee(pid),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(_titrePortee(first), style: const TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700,
+                          fontSize: 15, color: Color(0xFF1F2A2E))),
+                      const SizedBox(height: 2),
+                      Text(meta, style: TextStyle(fontFamily: 'Galey', fontSize: 12, color: Colors.grey.shade600)),
+                    ]),
+                  )),
+                  OutlinedButton(
+                    onPressed: () => _ouvrirPortee(pid),
+                    style: OutlinedButton.styleFrom(foregroundColor: _teal, side: const BorderSide(color: _teal),
+                        minimumSize: const Size(0, 36), padding: const EdgeInsets.symmetric(horizontal: 10),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+                    child: const Text('Tableau de bord', style: TextStyle(fontFamily: 'Galey', fontSize: 12.5, fontWeight: FontWeight.w700)),
+                  ),
                   PopupMenuButton<String>(
                     tooltip: 'Autres actions de la portée',
                     icon: const Icon(Icons.more_horiz, color: Color(0xFF4B5A60)),
@@ -1549,7 +1539,7 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
                           final ok = await PorteeEditSheet.show(context, members);
                           if (ok && mounted) _loadAnimaux();
                         case 'poids':
-                          Navigator.push(context, MaterialPageRoute(builder: (_) => PorteePoidsPage(animals: _porteeComplete(pid), dateNaissance: dn)));
+                          _ouvrirPortee(pid, onglet: 2);
                         case 'soin':
                           final ok = await PorteeSoinSheet.show(context, members);
                           if (ok && mounted) _loadAnimaux();
@@ -1567,7 +1557,7 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
                 ]),
               ),
               Divider(height: 1, thickness: 1, color: Colors.grey.shade200),
-              _cartes((vertical) => [for (final d in members) _carte(d, vertical: vertical, isBebe: d['reproducteur'] != true)],
+              _cartes((vertical) => [for (final d in members) _carte(d, vertical: vertical, isBebe: estAPlacer(d))],
                   scrollable: false, padding: const EdgeInsets.all(10)),
             ]),
           );
@@ -1620,7 +1610,7 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
 
   /// Bébés cédés (statut « sorti ») d'une portée, filtres de l'onglet Cédés.
   List<Map<String, dynamic>> _bebesCedesDocs() => _animauxData.where((d) {
-        if ((d['portee_id'] as String? ?? '').isEmpty || d['reproducteur'] == true) return false;
+        if ((d['portee_id'] as String? ?? '').isEmpty || !estAPlacer(d)) return false;
         if ((d['statut'] as String? ?? '') != 'sorti') return false;
         if (_anciensEspece != 'tous' && d['espece'] != _anciensEspece) return false;
         if (_search.isNotEmpty) {
@@ -2072,8 +2062,8 @@ class _AnimalCard extends StatelessWidget {
   final Map<String, dynamic> data;
   final VoidCallback onTap;
   final VoidCallback? onDelete;
-  final VoidCallback? onToggleReproducteur;
-  final VoidCallback? onToggleRetraite;
+  /// Changement de destination (vente, reproduction, retraite…), utils/statut_animal.dart.
+  final void Function(String vers)? onDestination;
   final VoidCallback? onToggleReproPublic;
   /// Grille (tablette) : photo en haut ; liste (mobile) : photo à gauche.
   final bool vertical;
@@ -2082,7 +2072,6 @@ class _AnimalCard extends StatelessWidget {
   final bool peutAjouterPhoto;
   final bool reproducteur;
   final bool reproPublic;
-  final bool isRetraite;
   final bool chaleurFlag;
   final bool chaleurAVerifierFlag;
   final bool gestanteFlag;
@@ -2093,15 +2082,13 @@ class _AnimalCard extends StatelessWidget {
     required this.data,
     required this.onTap,
     this.onDelete,
-    this.onToggleReproducteur,
-    this.onToggleRetraite,
+    this.onDestination,
     this.onToggleReproPublic,
     this.vertical = false,
     this.isBebe = false,
     this.peutAjouterPhoto = false,
     this.reproducteur = false,
     this.reproPublic = false,
-    this.isRetraite = false,
     this.chaleurFlag = false,
     this.chaleurAVerifierFlag = false,
     this.gestanteFlag = false,
@@ -2119,11 +2106,11 @@ class _AnimalCard extends StatelessWidget {
       'sorti' => ('Cédé', const Color(0xFF0C5C6C)),
       'en_attente_cession' || 'cession_en_cours' => ('Cession en cours', const Color(0xFFF59E0B)),
       'reserve' => ('Réservé', const Color(0xFFD97706)),
-      _ => (isBebe ? 'Disponible' : 'Présent', const Color(0xFF6E9E57)),
+      _ => (isBebe && estAPlacer(data) ? 'Disponible' : 'Présent', const Color(0xFF6E9E57)),
     };
   }
 
-  bool get _aDesActions => !selectMode && (onDelete != null || onToggleReproducteur != null || onToggleRetraite != null);
+  bool get _aDesActions => !selectMode && (onDelete != null || onDestination != null);
 
   void _menu(BuildContext context) {
     final nom = data['nom'] as String? ?? 'Sans nom';
@@ -2142,12 +2129,10 @@ class _AnimalCard extends StatelessWidget {
           Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
               child: Text(nom, style: const TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700, fontSize: 16, color: _dark))),
           item('Ouvrir la fiche', onTap),
-          if (onToggleReproducteur != null)
-            item(reproducteur ? 'Retirer des reproducteurs' : 'Marquer comme reproducteur', onToggleReproducteur!),
+          if (onDestination != null)
+            for (final (vers, label) in changementsDestination(data)) item(label, () => onDestination!(vers)),
           if (onToggleReproPublic != null && reproducteur)
             item(reproPublic ? 'Masquer du profil public' : 'Afficher sur mon profil public', onToggleReproPublic!),
-          if (onToggleRetraite != null)
-            item(isRetraite ? 'Annuler la retraite' : 'Mettre en retraite', onToggleRetraite!),
           if (onDelete != null)
             item('Supprimer la fiche', () async {
               final confirm = await showDialog<bool>(
@@ -2210,9 +2195,11 @@ class _AnimalCard extends StatelessWidget {
     ].join(' · ');
     final ligne2 = ident.isNotEmpty ? 'Puce $ident' : 'Identification non renseignée';
     final reperes = <(String, Color)>[
-      if (reproducteur) ('Reproducteur', const Color(0xFF0C5C6C)),
+      if (estDansReproducteurs(data))
+        (libelleDestination(data), destinationDe(data) == 'retraite' ? const Color(0xFFB45309) : const Color(0xFF0C5C6C))
+      else if (!estAPlacer(data))
+        (libelleDestination(data), const Color(0xFF4B5A60)),
       if (reproducteur && reproPublic) ('Profil public', const Color(0xFF0C5C6C)),
-      if (isRetraite) ('Retraité', const Color(0xFFB45309)),
       if (gestanteFlag) ('Gestante', const Color(0xFF6E9E57)),
       if (chaleurFlag) ('En chaleur', const Color(0xFFDB2777)),
       if (chaleurAVerifierFlag) ('Chaleurs à vérifier', const Color(0xFFD97706)),

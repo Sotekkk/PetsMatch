@@ -327,7 +327,8 @@ function BebeCard({ bebe: b, index, annonceId, uidEleveur, currentUser, onOpenLi
   const photos = (b.photos ?? []).filter(p => p?.startsWith('http'));
   const statut = b.statut ?? 'disponible';
   const statutColor = statut === 'disponible' ? '#6E9E57' : statut === 'reserve' ? '#F59E0B' : '#94A3B8';
-  const statutLabel = statut === 'disponible' ? 'Dispo' : statut === 'reserve' ? 'Réservé' : 'Vendu';
+  // « non_disponible » : petit conservé par l'élevage (migration_destination_animaux.sql).
+  const statutLabel = statut === 'disponible' ? 'Dispo' : statut === 'reserve' ? 'Réservé' : statut === 'non_disponible' ? 'Non disponible' : 'Vendu';
 
   // Tracking vue chiot (une fois quand la carte devient visible)
   useEffect(() => {

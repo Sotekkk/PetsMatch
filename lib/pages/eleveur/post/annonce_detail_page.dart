@@ -1079,8 +1079,9 @@ class _BabyCardState extends State<_BabyCard> {
     final statut = (animal['statut'] as String?) ?? 'disponible';
     final statusColor = statut == 'disponible' ? _green
         : statut == 'reserve' ? const Color(0xFFF59E0B) : Colors.blueGrey;
+    // « non_disponible » : petit conservé par l'élevage (migration_destination_animaux.sql).
     final statutLabel = statut == 'disponible' ? 'Disponible'
-        : statut == 'reserve' ? 'Réservé' : 'Vendu';
+        : statut == 'reserve' ? 'Réservé' : statut == 'non_disponible' ? 'Non disponible' : 'Vendu';
 
     Widget photo;
     if (photos.isNotEmpty) {
@@ -1236,8 +1237,9 @@ class _BabyDetailSheetState extends State<_BabyDetailSheet> {
     final statut  = (animal['statut'] as String?) ?? 'disponible';
     final statusColor = statut == 'disponible' ? _green
         : statut == 'reserve' ? const Color(0xFFF59E0B) : Colors.blueGrey;
+    // « non_disponible » : petit conservé par l'élevage (migration_destination_animaux.sql).
     final statutLabel = statut == 'disponible' ? 'Disponible'
-        : statut == 'reserve' ? 'Réservé' : 'Vendu';
+        : statut == 'reserve' ? 'Réservé' : statut == 'non_disponible' ? 'Non disponible' : 'Vendu';
 
     Widget photoArea;
     final sqSize = MediaQuery.of(context).size.width;

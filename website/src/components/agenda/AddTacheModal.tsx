@@ -62,7 +62,7 @@ export async function loadMembres(uid: string, profilSource: 'eleveur' | 'associ
   return membres;
 }
 
-export function AddTacheModal({ uid, myUid, profileId, profilSource, selectedDate, animaux, membres, assigneInitial, onClose, onSaved, onEmployeCreated }: {
+export function AddTacheModal({ uid, myUid, profileId, profilSource, selectedDate, animaux, membres, assigneInitial, porteeInitiale, onClose, onSaved, onEmployeCreated }: {
   /** Propriétaire de l'élevage (uid_eleveur écrit sur la tâche/l'employé créé). */
   uid: string;
   /** Identité réelle de la personne connectée (défaut : `uid`) — sert
@@ -78,6 +78,8 @@ export function AddTacheModal({ uid, myUid, profileId, profilSource, selectedDat
   membres: MembreOption[];
   /** Personne pré-sélectionnée dans « Attribuer à » (miroir appli : initialEmployeUid). */
   assigneInitial?: string;
+  /** Tâche posée depuis le tableau de bord d'une portée : portée déjà choisie. */
+  porteeInitiale?: { id: string; membres: AnimalOption[] };
   onClose: () => void;
   onSaved: () => void;
   onEmployeCreated: () => void;
@@ -142,9 +144,9 @@ export function AddTacheModal({ uid, myUid, profileId, profilSource, selectedDat
   const [showAddEmploye, setShowAddEmploye] = useState(false);
   // Rattachement choisi par l'utilisateur (jamais déduit du titre) :
   // aucun par défaut, sinon des animaux OU des portées — jamais mélangés.
-  const [rattachement, setRattachement] = useState<'aucun' | 'animal' | 'portee'>('aucun');
+  const [rattachement, setRattachement] = useState<'aucun' | 'animal' | 'portee'>(porteeInitiale ? 'portee' : 'aucun');
   const [animalIds, setAnimalIds] = useState<string[]>([]);
-  const [porteeIds, setPorteeIds] = useState<string[]>([]);
+  const [porteeIds, setPorteeIds] = useState<string[]>(porteeInitiale ? [porteeInitiale.id] : []);
 
   const portees = useMemo(() => {
     const map = new Map<string, AnimalOption[]>();
@@ -154,8 +156,10 @@ export function AddTacheModal({ uid, myUid, profileId, profilSource, selectedDat
       if (!map.has(a.portee_id)) map.set(a.portee_id, []);
       map.get(a.portee_id)!.push(a);
     }
+    // Portée ouverte depuis son tableau de bord : proposée même plus âgée.
+    if (porteeInitiale && !map.has(porteeInitiale.id) && porteeInitiale.membres.length) map.set(porteeInitiale.id, porteeInitiale.membres);
     return [...map.entries()].map(([id, membres]) => ({ id, membres, label: porteeLabel(membres) }));
-  }, [animauxDispo]);
+  }, [animauxDispo, porteeInitiale]);
 
   function porteeLabel(membresPortee: AnimalOption[]): string {
     return libellePortee(membresPortee);

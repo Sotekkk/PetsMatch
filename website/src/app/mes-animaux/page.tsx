@@ -11,6 +11,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth-context';
 import { usePlan } from '@/lib/use-plan';
 import { thumbUrl } from '@/lib/upload-media';
+import { changementsDestination, estAPlacer, estDansReproducteurs, libelleDestination, messageRefusDestination, type Destination } from '@/lib/statut-animal';
 import CessionModal from '@/components/animaux/CessionModal';
 import PorteePoidsModal from '@/components/animaux/PorteePoidsModal';
 import PorteeSoinModal from '@/components/animaux/PorteeSoinModal';
@@ -42,6 +43,7 @@ interface Animal {
   race_mere?: string;
   date_naissance_mere?: string;
   reproducteur?: boolean;
+  destination?: string | null;
   reproducteur_public?: boolean;
   nom_pedigree?: string;
   is_retraite?: boolean;
@@ -94,7 +96,7 @@ function etatAnimal(a: Animal, isBebe: boolean): { label: string; color: string 
   if (a.statut === 'sorti') return { label: 'Cédé', color: '#0C5C6C' };
   if (a.statut === 'en_attente_cession' || a.statut === 'cession_en_cours') return { label: 'Cession en cours', color: '#F59E0B' };
   if (a.statut === 'reserve') return { label: 'Réservé', color: '#D97706' };
-  return { label: isBebe ? 'Disponible' : 'Présent', color: '#6E9E57' };
+  return { label: isBebe && estAPlacer(a) ? 'Disponible' : 'Présent', color: '#6E9E57' };
 }
 
 /** Emplacement photo neutre (photo absente ou en erreur de chargement). */
@@ -117,16 +119,18 @@ function PhotoAnimal({ src, alt, ajouterHref }: { src?: string; alt: string; ajo
   );
 }
 
-function AnimalCard({ a, tab, isBebe = false, reproducteur = false, reproPublic = false, isRetraite = false, chaleurFlag = false, chaleurAVerifierFlag = false, gestanteFlag = false, selectMode = false, selected = false, peutModifier = false, onOuvrir, onDelete, onToggleReproducteur, onToggleReproPublic, onToggleRetraite, onSelect, onCeder, onTransferer }: {
+function AnimalCard({ a, tab, isBebe = false, reproducteur = false, reproPublic = false, chaleurFlag = false, chaleurAVerifierFlag = false, gestanteFlag = false, selectMode = false, selected = false, peutModifier = false, onOuvrir, onDelete, onDestination, onToggleReproPublic, onSelect, onCeder, onTransferer }: {
   a: Animal; tab: 'presents' | 'anciens' | 'decedes';
   /** Chiot d'une portée (vue Bébés) : statut « Disponible » au lieu de « Présent ». */
   isBebe?: boolean;
-  reproducteur?: boolean; reproPublic?: boolean; isRetraite?: boolean; chaleurFlag?: boolean; chaleurAVerifierFlag?: boolean; gestanteFlag?: boolean;
+  reproducteur?: boolean; reproPublic?: boolean; chaleurFlag?: boolean; chaleurAVerifierFlag?: boolean; gestanteFlag?: boolean;
   selectMode?: boolean; selected?: boolean;
   /** Ajout de photo / modifications autorisés (éleveur propriétaire, animal non cédé). */
   peutModifier?: boolean;
   onOuvrir?: () => void;
-  onDelete?: () => void; onToggleReproducteur?: () => void; onToggleReproPublic?: () => void; onToggleRetraite?: () => void; onSelect?: () => void;
+  onDelete?: () => void; onToggleReproPublic?: () => void; onSelect?: () => void;
+  /** Changement de destination (vente, reproduction, retraite…), lib/statut-animal. */
+  onDestination?: (vers: Destination) => void;
   onCeder?: () => void;
   onTransferer?: () => void;
 }) {
@@ -148,18 +152,17 @@ function AnimalCard({ a, tab, isBebe = false, reproducteur = false, reproPublic 
   const ligne1 = [isMale ? 'Mâle' : isFemale ? 'Femelle' : null, a.race || speciesLabel(a.espece ?? '')].filter(Boolean).join(' · ');
   const ligne2 = a.identification ? `Puce ${a.identification}` : 'Identification non renseignée';
   const reperes = [
-    reproducteur && { t: 'Reproducteur', c: '#0C5C6C' },
+    estDansReproducteurs(a) && { t: libelleDestination(a), c: a.destination === 'retraite' || a.is_retraite ? '#B45309' : '#0C5C6C' },
+    !estDansReproducteurs(a) && !estAPlacer(a) && { t: libelleDestination(a), c: '#4B5A60' },
     reproducteur && reproPublic && { t: 'Profil public', c: '#0C5C6C' },
-    isRetraite && { t: 'Retraité', c: '#B45309' },
     gestanteFlag && { t: 'Gestante', c: '#6E9E57' },
     chaleurFlag && { t: 'En chaleur', c: '#DB2777' },
     chaleurAVerifierFlag && { t: 'Chaleurs à vérifier', c: '#D97706' },
   ].filter(Boolean) as { t: string; c: string }[];
 
   const actions: { label: string; onClick: () => void; danger?: boolean }[] = [];
-  if (onToggleReproducteur) actions.push({ label: reproducteur ? 'Retirer des reproducteurs' : 'Marquer comme reproducteur', onClick: onToggleReproducteur });
+  if (onDestination) for (const c of changementsDestination(a)) actions.push({ label: c.label, onClick: () => onDestination(c.vers) });
   if (reproducteur && onToggleReproPublic) actions.push({ label: reproPublic ? 'Masquer du profil public' : 'Afficher sur mon profil public', onClick: onToggleReproPublic });
-  if (onToggleRetraite) actions.push({ label: isRetraite ? 'Annuler la retraite' : 'Mettre en retraite', onClick: onToggleRetraite });
   if (onCeder) actions.push({ label: 'Céder cet animal', onClick: onCeder });
   if (onTransferer) actions.push({ label: 'Transférer / donner', onClick: onTransferer });
   if (onDelete) actions.push({ label: 'Supprimer la fiche', onClick: () => setConfirmDelete(true), danger: true });
@@ -700,19 +703,18 @@ function MesAnimauxPageInner() {
     setAnimaux(prev => prev.filter(a => a.id !== id));
   }
 
-  async function toggleReproducteur(id: string, current: boolean) {
-    await supabase.from('animaux').update({ reproducteur: !current }).eq('id', id);
-    setAnimaux(prev => prev.map(a => a.id === id ? { ...a, reproducteur: !current } : a));
+  /** Destination choisie par l'éleveur ; la base aligne reproducteur / retraite,
+   *  annonces et réservations (migration_destination_animaux.sql). */
+  async function changerDestination(id: string, vers: Destination) {
+    const { data, error } = await supabase.from('animaux').update({ destination: vers }).eq('id', id)
+      .select('destination, reproducteur, is_retraite').maybeSingle();
+    if (error) { alert(messageRefusDestination(error.message)); return; }
+    if (data) setAnimaux(prev => prev.map(a => a.id === id ? { ...a, ...data } as Animal : a));
   }
 
   async function toggleReproPublic(id: string, current: boolean) {
     await supabase.from('animaux').update({ reproducteur_public: !current }).eq('id', id);
     setAnimaux(prev => prev.map(a => a.id === id ? { ...a, reproducteur_public: !current } : a));
-  }
-
-  async function toggleRetraite(id: string, current: boolean) {
-    await supabase.from('animaux').update({ is_retraite: !current }).eq('id', id);
-    setAnimaux(prev => prev.map(a => a.id === id ? { ...a, is_retraite: !current } : a));
   }
 
   function toggleSelect(id: string) {
@@ -846,23 +848,20 @@ function MesAnimauxPageInner() {
   // Sub-tab filtering (presents only)
   const presentsForSubTab = (() => {
     if (presentsSubTab === 'repro') return filteredPresents.filter(a => a.reproducteur === true);
-    if (presentsSubTab === 'bebes') return filteredBebes.filter(a => !!a.portee_id && !a.reproducteur);
+    if (presentsSubTab === 'bebes') return filteredBebes.filter(a => !!a.portee_id && estAPlacer(a));
     return filteredPresents;
   })();
 
   const currentList = tab === 'presents' ? presentsForSubTab : tab === 'decedes' ? filteredDecedes : filteredAnciens;
 
-  // Groupement par portée (bébés uniquement) — inclut les frères/sœurs reproducteurs
+  // Groupement par portée : petits à placer seulement (destination « vente »,
+  // lib/statut-animal). Un petit conservé (futur reproducteur, conservé hors
+  // reproduction) rejoint les reproducteurs / les présents ; il reste visible
+  // dans sa portée de naissance, sur le tableau de bord de la portée.
   const porteeGroups: Map<string, Animal[]> = new Map();
   if (vueBebes) {
-    // 1) Collecter les portee_id des vrais bébés (non-reproducteurs)
-    const porteeIdsEnVue = new Set(
-      filteredBebes.filter(a => !!a.portee_id && !a.reproducteur).map(a => a.portee_id!)
-    );
-    // 2) Inclure TOUS les membres de ces portées (y compris reproducteurs, y
-    // compris cédés — un membre de la portée sorti reste dans le groupe).
     for (const a of filteredBebes) {
-      if (!a.portee_id || !porteeIdsEnVue.has(a.portee_id)) continue;
+      if (!a.portee_id || !estAPlacer(a)) continue;
       const group = porteeGroups.get(a.portee_id) ?? [];
       group.push(a);
       porteeGroups.set(a.portee_id, group);
@@ -1137,16 +1136,16 @@ function MesAnimauxPageInner() {
               <section key={pid} className="bg-white border border-gray-200 rounded-lg overflow-visible">
                 <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 border-b border-gray-100">
                   <div className="min-w-0">
-                    <h3 className="text-base font-semibold text-[#1F2A2E]" style={{ fontFamily: 'Galey, sans-serif' }}>{nomMere ? `Portée de ${nomMere}` : 'Portée'}</h3>
+                    <h3 className="text-base font-semibold text-[#1F2A2E]" style={{ fontFamily: 'Galey, sans-serif' }}>
+                      <Link href={`/mes-animaux/portee/${encodeURIComponent(pid)}${qsEmployeur}`} className="hover:text-[#0C5C6C] hover:underline">{nomMere ? `Portée de ${nomMere}` : 'Portée'}</Link>
+                    </h3>
                     <p className="text-xs text-gray-500 mt-0.5">{meta}</p>
                   </div>
                   <div className="flex items-center gap-2">
-                    {selectedPortee !== pid && (
-                      <button type="button" onClick={() => { setSelectedPortee(pid); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                        className="h-9 px-3 rounded-lg border border-[#0C5C6C] text-[#0C5C6C] text-sm font-semibold hover:bg-[#E8F4F6]">
-                        Voir la portée
-                      </button>
-                    )}
+                    <Link href={`/mes-animaux/portee/${encodeURIComponent(pid)}${qsEmployeur}`}
+                      className="h-9 px-3 inline-flex items-center rounded-lg border border-[#0C5C6C] text-[#0C5C6C] text-sm font-semibold hover:bg-[#E8F4F6]">
+                      Tableau de bord
+                    </Link>
                     {isEleveur && !cedes && (
                       <MenuPortee actions={[
                         ...(peut('write_repro') ? [{ label: 'Modifier les informations de la portée', onClick: () => setEditPorteeGroup({ pid, members }) }] : []),
@@ -1163,15 +1162,14 @@ function MesAnimauxPageInner() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 p-3">
                   {members.map(a => {
                     const cede = a.statut === 'sorti';
-                    return <AnimalCard key={a.id} a={a} tab={tab} isBebe={!a.reproducteur}
-                      reproducteur={!!a.reproducteur} reproPublic={!!a.reproducteur_public} isRetraite={!!a.is_retraite}
+                    return <AnimalCard key={a.id} a={a} tab={tab} isBebe={estAPlacer(a)}
+                      reproducteur={!!a.reproducteur} reproPublic={!!a.reproducteur_public}
                       chaleurFlag={!!chaleurFlags[a.id]} chaleurAVerifierFlag={!!chaleurAVerifierFlags[a.id]} gestanteFlag={!!gestanteFlags[a.id]}
                       selectMode={selectMode} selected={selectedIds.has(a.id)} onSelect={() => toggleSelect(a.id)}
                       peutModifier={isEleveur && !cede && peut('write_animaux')} onOuvrir={memoriserPosition}
                       onDelete={selectMode || cede || estEmploye ? undefined : () => deleteAnimal(a.id)}
-                      onToggleReproducteur={isEleveur && !selectMode && !cede && peut('write_animaux') ? () => toggleReproducteur(a.id, !!a.reproducteur) : undefined}
-                      onToggleReproPublic={isEleveur && !selectMode && !cede && !estEmploye ? () => toggleReproPublic(a.id, !!a.reproducteur_public) : undefined}
-                      onToggleRetraite={isEleveur && !selectMode && !cede && peut('write_animaux') ? () => toggleRetraite(a.id, !!a.is_retraite) : undefined} />;
+                      onDestination={isEleveur && !selectMode && !cede && peut('write_animaux') ? vers => changerDestination(a.id, vers) : undefined}
+                      onToggleReproPublic={isEleveur && !selectMode && !cede && !estEmploye ? () => toggleReproPublic(a.id, !!a.reproducteur_public) : undefined} />;
                   })}
                 </div>
               </section>
@@ -1184,14 +1182,13 @@ function MesAnimauxPageInner() {
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
           {currentList.map(a => <AnimalCard key={a.id} a={a} tab={tab}
-            reproducteur={!!a.reproducteur} reproPublic={!!a.reproducteur_public} isRetraite={!!a.is_retraite}
+            reproducteur={!!a.reproducteur} reproPublic={!!a.reproducteur_public}
             chaleurFlag={!!chaleurFlags[a.id]} chaleurAVerifierFlag={!!chaleurAVerifierFlags[a.id]} gestanteFlag={!!gestanteFlags[a.id]}
             selectMode={tab === 'presents' && selectMode} selected={selectedIds.has(a.id)} onSelect={() => toggleSelect(a.id)}
             peutModifier={tab === 'presents' && peut('write_animaux')} onOuvrir={memoriserPosition}
             onDelete={selectMode || estEmploye ? undefined : () => deleteAnimal(a.id)}
-            onToggleReproducteur={isEleveur && tab === 'presents' && !selectMode && peut('write_animaux') ? () => toggleReproducteur(a.id, !!a.reproducteur) : undefined}
+            onDestination={isEleveur && tab === 'presents' && !selectMode && peut('write_animaux') ? vers => changerDestination(a.id, vers) : undefined}
             onToggleReproPublic={isEleveur && tab === 'presents' && !selectMode && !estEmploye ? () => toggleReproPublic(a.id, !!a.reproducteur_public) : undefined}
-            onToggleRetraite={isEleveur && tab === 'presents' && !selectMode && peut('write_animaux') ? () => toggleRetraite(a.id, !!a.is_retraite) : undefined}
             onCeder={isEleveur && tab === 'presents' && !selectMode && !estEmploye && a.uid_eleveur === (ownerUid ?? user?.uid) ? () => setCederAnimal(a) : undefined}
             onTransferer={tab === 'presents' && !selectMode && !estEmploye && a.uid_eleveur !== (ownerUid ?? user?.uid) && a.uid_acquereur === (ownerUid ?? user?.uid) ? () => setCederAnimal(a) : undefined} />)}
         </div>

@@ -2,19 +2,21 @@
 // Miroir appli : lib/utils/reproducteurs.dart — garder les deux synchronisés.
 // Contrôle serveur : supabase/migration_saillies_reproducteurs_eligibles.sql.
 //
-// Règle : sexe demandé + case « Reproducteur » cochée sur la fiche + présent
-// dans le cheptel (non cédé, non décédé, pas en cours de cession) + ni
-// retraité, ni stérilisé. Le statut commercial (réservé…) n'entre pas en jeu.
+// Règle : sexe demandé + reproducteur ACTIF (destination « reproducteur » :
+// ni futur reproducteur, ni retraité — lib/statut-animal) + présent dans le
+// cheptel (non cédé, non décédé, pas en cours de cession) + non stérilisé.
+// Le statut commercial (réservé…) n'entre pas en jeu.
 // Les historiques (saillies passées) gardent leurs reproducteurs tels quels.
 
 import { supabase } from './supabase';
+import { destinationDe } from './statut-animal';
 
 export const STATUTS_HORS_CHEPTEL = ['sorti', 'decede', 'en_attente_cession', 'cession_en_cours', 'adopte', 'transfere'];
 
-type AnimalRepro = { reproducteur?: boolean | null; is_retraite?: boolean | null; sterilise?: boolean | null; statut?: string | null };
+type AnimalRepro = { reproducteur?: boolean | null; is_retraite?: boolean | null; destination?: string | null; sterilise?: boolean | null; statut?: string | null };
 
 export function estReproducteurEligible(a: AnimalRepro): boolean {
-  return a.reproducteur === true && a.is_retraite !== true && a.sterilise !== true
+  return destinationDe(a) === 'reproducteur' && a.sterilise !== true
     && !STATUTS_HORS_CHEPTEL.includes(a.statut ?? '');
 }
 
@@ -23,9 +25,11 @@ export function raisonNonEligible(a: AnimalRepro): string | null {
   const statut = a.statut ?? '';
   if (statut === 'decede') return 'animal décédé';
   if (STATUTS_HORS_CHEPTEL.includes(statut)) return 'animal cédé ou en cours de cession';
-  if (a.is_retraite === true) return 'reproducteur retraité';
+  const d = destinationDe(a);
+  if (d === 'retraite') return 'reproducteur retraité';
   if (a.sterilise === true) return 'animal stérilisé';
-  if (a.reproducteur !== true) return 'case « Reproducteur » non cochée sur la fiche';
+  if (d === 'futur_reproducteur') return 'futur reproducteur, pas encore validé comme reproducteur actif';
+  if (d !== 'reproducteur') return 'animal non destiné à la reproduction';
   return null;
 }
 
@@ -37,7 +41,7 @@ export interface Reproducteur {
   source: 'elevage' | 'historique' | 'reseau';
 }
 
-export const SELECT_REPRO = 'id, nom, nom_pedigree, race, identification, statut, reproducteur, is_retraite, sterilise, uid_eleveur';
+export const SELECT_REPRO = 'id, nom, nom_pedigree, race, identification, statut, reproducteur, is_retraite, destination, sterilise, uid_eleveur';
 
 /** Reproducteurs actifs de l'élevage (filtrés à la source, puis règle complète). */
 export async function chargerReproducteurs({ uidEleveur, sexe, espece, exclureId }: {
@@ -98,18 +102,18 @@ export async function chargerReproducteursExterieurs({ uidEleveur, sexe, espece 
 }
 
 // ── Parents d'une annonce (« Chercher parmi mes animaux ») ─────────────────
-// Mère : femelles taggées « Reproductrice » ; père : mâles taggés
-// « Reproducteur » (même case `reproducteur` de la fiche). Jamais un animal
+// Mère : femelles reproductrices ; père : mâles reproducteurs (actifs ou
+// retraités — jamais un futur reproducteur, lib/statut-animal). Jamais un animal
 // cédé (statut hors cheptel ou acquéreur renseigné), même si l'ancien tag est
 // resté. Jamais déduit du sexe ou de l'âge. Profil élevage actif uniquement.
 // Miroir appli : lib/utils/reproducteurs.dart (estParentProposable).
 
-type AnimalParent = { reproducteur?: boolean | null; statut?: string | null; sexe?: string | null; uid_acquereur?: string | null };
+type AnimalParent = { reproducteur?: boolean | null; is_retraite?: boolean | null; destination?: string | null; statut?: string | null; sexe?: string | null; uid_acquereur?: string | null };
 
-export const SELECT_PARENT_CHAMPS = 'reproducteur, statut, uid_acquereur';
+export const SELECT_PARENT_CHAMPS = 'reproducteur, is_retraite, destination, statut, uid_acquereur';
 
 export function estParentProposable(a: AnimalParent, sexe: 'male' | 'femelle'): boolean {
-  return a.reproducteur === true && a.sexe === sexe && !a.uid_acquereur
+  return ['reproducteur', 'retraite'].includes(destinationDe(a)) && a.sexe === sexe && !a.uid_acquereur
     && !STATUTS_HORS_CHEPTEL.includes(a.statut ?? '');
 }
 
@@ -121,6 +125,7 @@ export const aucunParent = (sexe: 'male' | 'femelle') =>
 export function requeteParents(select: string, sexe: 'male' | 'femelle', espece: string, cible: { profileId?: string | null; uid: string }) {
   let q = supabase.from('animaux').select(`${select}, ${SELECT_PARENT_CHAMPS}`)
     .eq('espece', espece).eq('sexe', sexe).eq('reproducteur', true)
+    .neq('destination', 'futur_reproducteur')
     .is('uid_acquereur', null)
     .not('statut', 'in', `(${STATUTS_HORS_CHEPTEL.join(',')})`);
   q = cible.profileId ? q.eq('profile_id', cible.profileId) : q.eq('uid_eleveur', cible.uid);

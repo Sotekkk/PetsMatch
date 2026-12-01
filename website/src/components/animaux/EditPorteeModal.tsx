@@ -66,7 +66,7 @@ export default function EditPorteeModal({ pid, members, uid, activeProfileId, on
     if (!uid) return;
     setLoadingMales(true);
     let qm = supabase.from('animaux')
-      .select('id, nom, sexe, espece, race, identification, date_naissance, photo_url, statut, reproducteur, is_retraite, sterilise')
+      .select('id, nom, sexe, espece, race, identification, date_naissance, photo_url, statut, reproducteur, is_retraite, destination, sterilise')
       .eq('uid_eleveur', uid).eq('espece', espece).eq('sexe', 'male').eq('reproducteur', true)
       .or('statut.is.null,statut.eq.present');
     if (activeProfileId) qm = qm.eq('profile_id', activeProfileId) as typeof qm;
@@ -80,7 +80,7 @@ export default function EditPorteeModal({ pid, members, uid, activeProfileId, on
     if (!uid) return;
     setLoadingFemelles(true);
     let qf = supabase.from('animaux')
-      .select('id, nom, sexe, espece, race, identification, date_naissance, photo_url, statut, reproducteur, is_retraite, sterilise')
+      .select('id, nom, sexe, espece, race, identification, date_naissance, photo_url, statut, reproducteur, is_retraite, destination, sterilise')
       .eq('uid_eleveur', uid).eq('espece', espece).eq('sexe', 'femelle').eq('reproducteur', true)
       .or('statut.is.null,statut.eq.present');
     if (activeProfileId) qf = qf.eq('profile_id', activeProfileId) as typeof qf;
