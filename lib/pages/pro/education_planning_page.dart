@@ -168,6 +168,7 @@ class _EducationPlanningPageState extends State<EducationPlanningPage> {
     final result = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => const _CoursCollectifSheet(),
     );
@@ -339,6 +340,7 @@ class _EducationPlanningPageState extends State<EducationPlanningPage> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) => _RdvDetailSheet(rdv: rdv, onOuvrirDemandes: widget.onOuvrirDemandes),
@@ -912,6 +914,7 @@ class _CoursCollectifDetailPageState extends State<CoursCollectifDetailPage> {
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => Padding(
         padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),

@@ -451,6 +451,7 @@ class _AnatomieSeanceDetailPageState extends State<AnatomieSeanceDetailPage> {
       await showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
+        useSafeArea: true,
         backgroundColor: Colors.transparent,
         builder: (_) => _PointDetailSheet(point: p, readOnly: true),
       );
@@ -462,6 +463,7 @@ class _AnatomieSeanceDetailPageState extends State<AnatomieSeanceDetailPage> {
     final result = await showModalBottomSheet<Object>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _EditPointSheet(
         initialCategorie: p['categorie'] as String?,

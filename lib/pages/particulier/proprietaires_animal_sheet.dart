@@ -15,6 +15,7 @@ Future<void> showProprietairesAnimalSheet(
   return showModalBottomSheet(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     backgroundColor: Colors.white,
     shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
@@ -164,6 +165,7 @@ class _ProprietairesAnimalSheetState extends State<_ProprietairesAnimalSheet> {
     final picked = await showModalBottomSheet<_UserPick>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24))),

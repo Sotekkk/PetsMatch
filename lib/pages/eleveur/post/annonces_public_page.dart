@@ -684,6 +684,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                 final selected = await showModalBottomSheet<String>(
                   context: context,
                   isScrollControlled: true,
+                  useSafeArea: true,
                   backgroundColor: Colors.white,
                   shape: const RoundedRectangleBorder(
                       borderRadius: BorderRadius.vertical(top: Radius.circular(20))),

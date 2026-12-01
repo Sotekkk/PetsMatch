@@ -47,6 +47,7 @@ class AnimalPickerSheet extends StatefulWidget {
     final result = await showModalBottomSheet<dynamic>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => AnimalPickerSheet(
         uid: uid,
@@ -76,6 +77,7 @@ class AnimalPickerSheet extends StatefulWidget {
     final result = await showModalBottomSheet<dynamic>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => AnimalPickerSheet(
         uid: uid,

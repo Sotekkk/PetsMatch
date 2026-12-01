@@ -38,6 +38,7 @@ Future<List<String>> _choisirAnimaux(BuildContext context, String lieu, int max)
   final ok = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     backgroundColor: Colors.white,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
     builder: (ctx) => StatefulBuilder(builder: (ctx, setS) => SafeArea(child: Padding(
@@ -92,6 +93,7 @@ Future<bool> guiderChenil(BuildContext context, {required String? profileId}) as
   final cree = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     backgroundColor: Colors.white,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
     builder: (ctx) => StatefulBuilder(builder: (ctx, setS) => SafeArea(child: Padding(
@@ -173,6 +175,7 @@ Future<bool> guiderFamilleAccueil(BuildContext context, {required String? profil
   final cree = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     backgroundColor: Colors.white,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
     builder: (ctx) => SafeArea(child: Padding(

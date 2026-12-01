@@ -747,6 +747,7 @@ class _AnnoncesFeedPageState extends State<AnnoncesFeedPage> {
               final selected = await showModalBottomSheet<String>(
                 context: context,
                 isScrollControlled: true,
+                useSafeArea: true,
                 backgroundColor: Colors.white,
                 shape: const RoundedRectangleBorder(
                     borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
@@ -797,6 +798,7 @@ class _AnnoncesFeedPageState extends State<AnnoncesFeedPage> {
                 final selected = await showModalBottomSheet<String>(
                   context: context,
                   isScrollControlled: true,
+                  useSafeArea: true,
                   backgroundColor: Colors.white,
                   shape: const RoundedRectangleBorder(
                       borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
@@ -1118,6 +1120,7 @@ class _FeedCardState extends State<_FeedCard> with SingleTickerProviderStateMixi
     showModalBottomSheet(
       context: ctx,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => DraggableScrollableSheet(
         initialChildSize: 0.45,

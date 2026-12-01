@@ -159,7 +159,7 @@ class _StoryCreatePageState extends State<StoryCreatePage> {
     try { await _previewPlayer?.stop(); } catch (_) {}
     if (!mounted) return;
     final track = await showModalBottomSheet<StoryMusicTrack?>(
-      context: context, isScrollControlled: true, backgroundColor: Colors.white,
+      context: context, isScrollControlled: true, useSafeArea: true, backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) => const StoryMusicPickerSheet(),
     );
@@ -172,7 +172,7 @@ class _StoryCreatePageState extends State<StoryCreatePage> {
     double start = 0;
     if ((track.dureeSecondes ?? 0) > neededSeconds) {
       final picked = await showModalBottomSheet<double>(
-        context: context, isScrollControlled: true, backgroundColor: Colors.transparent,
+        context: context, isScrollControlled: true, useSafeArea: true, backgroundColor: Colors.transparent,
         builder: (_) => StoryMusicTrimSheet(track: track, neededSeconds: neededSeconds),
       );
       if (picked == null) return; // annulé — on garde la musique précédente

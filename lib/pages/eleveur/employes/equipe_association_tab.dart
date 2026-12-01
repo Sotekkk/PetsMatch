@@ -132,6 +132,7 @@ class _EquipeAssociationTabState extends State<_EquipeAssociationTab> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _AddEmployeSheet(uid: _ownerUid ?? _uid, nomElevage: _nomAsso, teal: widget.teal, dark: widget.dark,
           isAssociation: true, type: type),
@@ -143,6 +144,7 @@ class _EquipeAssociationTabState extends State<_EquipeAssociationTab> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => AddEmployeManuelSheet(uid: _ownerUid ?? _uid, teal: widget.teal, profilSource: 'association', type: type),
     );
@@ -252,6 +254,7 @@ class _EquipeAssociationTabState extends State<_EquipeAssociationTab> {
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _EditMembreSheet(membre: m, teal: widget.teal),
     );
@@ -321,6 +324,7 @@ class _EquipeAssociationTabState extends State<_EquipeAssociationTab> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _PermissionsSheet(employeId: m['id'].toString(), nom: m['_nom'] as String, teal: widget.teal),
     );

@@ -188,6 +188,7 @@ class _RegistreEntreeSortiePageState extends State<RegistreEntreeSortiePage> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) => Container(
@@ -542,6 +543,7 @@ class _RegistreEntreeSortiePageState extends State<RegistreEntreeSortiePage> {
                         onTap: () => showModalBottomSheet(
                           context: context,
                           isScrollControlled: true,
+                          useSafeArea: true,
                           backgroundColor: Colors.transparent,
                           builder: (_) => _RegistreEditSheet(
                             animalId: docs[i]['id'] as String,

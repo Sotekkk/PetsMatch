@@ -174,6 +174,7 @@ class _AnimauxAcquisPageState extends State<AnimauxAcquisPage> {
                           onCeder: () => showModalBottomSheet(
                             context: context,
                             isScrollControlled: true,
+                            useSafeArea: true,
                             backgroundColor: Colors.transparent,
                             builder: (_) => CessionSheet(
                               animal: {

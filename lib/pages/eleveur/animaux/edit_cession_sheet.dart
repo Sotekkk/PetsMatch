@@ -21,6 +21,7 @@ Future<bool> showEditCessionSheet(
   final res = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     backgroundColor: Colors.white,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
     builder: (_) => _EditCessionSheet(animal: animal, cession: cession, cedantUid: cedantUid),

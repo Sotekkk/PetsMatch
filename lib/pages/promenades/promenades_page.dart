@@ -335,6 +335,7 @@ class _PromenadesPageState extends State<PromenadePage> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) {
         String? tmpEspece = _filterEspece;

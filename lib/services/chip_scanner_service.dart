@@ -131,6 +131,7 @@ class ChipScannerService {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) => _VetResultSheet(chip: normalized, animal: animal),
@@ -284,6 +285,7 @@ class ChipScannerService {
       showModalBottomSheet(
         context: context,
         isScrollControlled: true,
+        useSafeArea: true,
         shape: const RoundedRectangleBorder(
             borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
         builder: (_) => _OwnerAnimalResultSheet(

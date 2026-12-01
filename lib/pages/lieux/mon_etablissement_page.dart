@@ -1222,6 +1222,7 @@ class _DisponibilitesSectionState extends State<_DisponibilitesSection> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) => _DaySheet(
@@ -1239,6 +1240,7 @@ class _DisponibilitesSectionState extends State<_DisponibilitesSection> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) => _PeriodeSheet(

@@ -145,7 +145,7 @@ class _InventairePageState extends State<InventairePage> {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
             showModalBottomSheet(
-              context: context, isScrollControlled: true,
+              context: context, isScrollControlled: true, useSafeArea: true,
               backgroundColor: Colors.transparent,
               builder: (_) => _ItemDetailSheet(
                 item: target.first, uid: widget.eleveurUidOverride ?? _uid, onChanged: _load),
@@ -243,7 +243,7 @@ class _InventairePageState extends State<InventairePage> {
               tooltip: 'Ajouter un article',
               onPressed: () async {
                 await showModalBottomSheet(
-                  context: context, isScrollControlled: true,
+                  context: context, isScrollControlled: true, useSafeArea: true,
                   backgroundColor: Colors.transparent,
                   builder: (_) => _ItemFormSheet(uid: widget.eleveurUidOverride ?? _uid, profileId: _profileId, veto: _veto, onSaved: _load),
                 );
@@ -402,17 +402,17 @@ class _InventairePageState extends State<InventairePage> {
             item: item,
             profileId: _profileId,
             onTap: () => showModalBottomSheet(
-              context: context, isScrollControlled: true,
+              context: context, isScrollControlled: true, useSafeArea: true,
               backgroundColor: Colors.transparent,
               builder: (_) => _ItemDetailSheet(item: item, uid: widget.eleveurUidOverride ?? _uid, onChanged: _load),
             ),
             onEdit: widget.readOnly ? null : () => showModalBottomSheet(
-              context: context, isScrollControlled: true,
+              context: context, isScrollControlled: true, useSafeArea: true,
               backgroundColor: Colors.transparent,
               builder: (_) => _ItemFormSheet(uid: widget.eleveurUidOverride ?? _uid, profileId: _profileId, item: item, veto: _veto, onSaved: _load),
             ),
             onAjuster: widget.readOnly ? null : () => showModalBottomSheet(
-              context: context, isScrollControlled: true,
+              context: context, isScrollControlled: true, useSafeArea: true,
               backgroundColor: Colors.transparent,
               builder: (_) => _QuickMvtSheet(
                 item: item, type: 'restock',

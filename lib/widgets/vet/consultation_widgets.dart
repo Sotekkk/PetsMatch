@@ -232,6 +232,7 @@ Future<void> showConsultationDetail(BuildContext context, {
 }) => showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
       builder: (_) => DraggableScrollableSheet(

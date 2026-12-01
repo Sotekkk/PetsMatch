@@ -17,6 +17,7 @@ class PorteeEditSheet extends StatefulWidget {
     final result = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => PorteeEditSheet(animals: animals, eleveurUidOverride: eleveurUidOverride),
     );

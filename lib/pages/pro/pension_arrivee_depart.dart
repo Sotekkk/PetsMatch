@@ -235,6 +235,7 @@ Future<bool> confirmerArriveePension(BuildContext context, Map<String, dynamic> 
   final ok = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
     builder: (ctx) => StatefulBuilder(builder: (ctx, setS) => Padding(
       padding: EdgeInsets.fromLTRB(20, 16, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
@@ -359,6 +360,7 @@ Future<bool> enregistrerDepartPension(BuildContext context, Map<String, dynamic>
   final ok = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
     builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
       final autorise = connus.any((n) => n.toLowerCase() == recupCtrl.text.trim().toLowerCase());

@@ -299,6 +299,7 @@ class _PhotographeClientsPageState extends State<PhotographeClientsPage> with Si
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => DraggableScrollableSheet(
         expand: false, initialChildSize: 0.7, maxChildSize: 0.95,

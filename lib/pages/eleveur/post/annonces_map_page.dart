@@ -256,6 +256,7 @@ class _AnnoncesMapPageState extends State<AnnoncesMapPage> {
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => DraggableScrollableSheet(
         expand: false,
         initialChildSize: annonces.length == 1 ? 0.35 : 0.5,

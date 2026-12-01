@@ -364,6 +364,7 @@ class _ContratReservationPageState extends State<ContratReservationPage> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _CreateContratSheet(
         initialType: type,

@@ -72,7 +72,7 @@ class _HistoriquePatientPageState extends State<HistoriquePatientPage> {
   }
 
   void _ouvrir(Map<String, dynamic> cr) => showModalBottomSheet(
-    context: context, isScrollControlled: true,
+    context: context, isScrollControlled: true, useSafeArea: true,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
     builder: (ctx) => DraggableScrollableSheet(
       expand: false, initialChildSize: 0.6, maxChildSize: 0.92,

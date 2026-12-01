@@ -749,6 +749,7 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _QuotaGateSheet(
         // Palier au-dessus du plan actuel — null si déjà Premium (le plus
@@ -1656,6 +1657,7 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
       context: context,
       useRootNavigator: true,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),

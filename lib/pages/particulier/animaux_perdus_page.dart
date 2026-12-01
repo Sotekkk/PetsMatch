@@ -598,6 +598,7 @@ class _AnimauxPerdusPageState extends State<AnimauxPerdusPage> {
       context: context,
       useRootNavigator: true,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _AlertDetailSheet(
         alerte: a,
@@ -618,6 +619,7 @@ class _AnimauxPerdusPageState extends State<AnimauxPerdusPage> {
       context: context,
       useRootNavigator: true,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _TrouveDetailSheet(
         trouve: a,
@@ -796,6 +798,7 @@ class _AnimauxPerdusPageState extends State<AnimauxPerdusPage> {
       context: context,
       useRootNavigator: true,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) => ChipSearchSheet(
         onTapAlerte: (a) { Navigator.pop(sheetCtx); _showAlertDetail(a); },
@@ -894,6 +897,7 @@ class _AnimauxPerdusPageState extends State<AnimauxPerdusPage> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(22))),

@@ -198,7 +198,7 @@ class _SanteSuivisMorphoPageState extends State<SanteSuivisMorphoPage> {
     if (!mounted) return;
     final searchCtrl = TextEditingController();
     final choix = await showModalBottomSheet<Object>(
-      context: context, backgroundColor: Colors.white, isScrollControlled: true,
+      context: context, backgroundColor: Colors.white, isScrollControlled: true, useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) => StatefulBuilder(builder: (context, setSheetState) {
         final query = searchCtrl.text.trim().toLowerCase();
@@ -295,7 +295,7 @@ class _SanteSuivisMorphoPageState extends State<SanteSuivisMorphoPage> {
   Future<void> _nouveauSuiviLibre(String pid) async {
     String espece = 'chien';
     final result = await showModalBottomSheet<String>(
-      context: context, backgroundColor: Colors.white, isScrollControlled: true,
+      context: context, backgroundColor: Colors.white, isScrollControlled: true, useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => StatefulBuilder(builder: (ctx, setSheetState) => Padding(
         padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),

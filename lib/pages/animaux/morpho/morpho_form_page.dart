@@ -298,7 +298,7 @@ class _MorphoFormPageState extends State<MorphoFormPage> {
 
   Future<void> _ajouterVideo() async {
     final choix = await showModalBottomSheet<_VideoEntree>(
-      context: context, backgroundColor: Colors.white, isScrollControlled: true,
+      context: context, backgroundColor: Colors.white, isScrollControlled: true, useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) => const _AjoutVideoSheet(),
     );
@@ -307,7 +307,7 @@ class _MorphoFormPageState extends State<MorphoFormPage> {
 
   Future<void> _ajouterPoint(double xPct, double yPct) async {
     final result = await showModalBottomSheet<_PointEntree>(
-      context: context, backgroundColor: Colors.white, isScrollControlled: true,
+      context: context, backgroundColor: Colors.white, isScrollControlled: true, useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) => _PointSheet(initial: _PointEntree(xPct: xPct, yPct: yPct, vue: _vueSilhouette)),
     );
@@ -316,7 +316,7 @@ class _MorphoFormPageState extends State<MorphoFormPage> {
 
   Future<void> _editerPoint(_PointEntree point) async {
     final result = await showModalBottomSheet<_PointEntree>(
-      context: context, backgroundColor: Colors.white, isScrollControlled: true,
+      context: context, backgroundColor: Colors.white, isScrollControlled: true, useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) => _PointSheet(initial: point, allowDelete: true),
     );
@@ -342,7 +342,7 @@ class _MorphoFormPageState extends State<MorphoFormPage> {
 
   Future<void> _ajouterMouvement() async {
     final result = await showModalBottomSheet<_Mouvement>(
-      context: context, backgroundColor: Colors.white, isScrollControlled: true,
+      context: context, backgroundColor: Colors.white, isScrollControlled: true, useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) => const _MouvementSheet(),
     );
@@ -351,7 +351,7 @@ class _MorphoFormPageState extends State<MorphoFormPage> {
 
   Future<void> _ajouterExercice([_Exercice? initial]) async {
     final result = await showModalBottomSheet<_Exercice>(
-      context: context, backgroundColor: Colors.white, isScrollControlled: true,
+      context: context, backgroundColor: Colors.white, isScrollControlled: true, useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) => _ExerciceSheet(initial: initial),
     );

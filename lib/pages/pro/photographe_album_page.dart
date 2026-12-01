@@ -393,6 +393,7 @@ class _PhotographeAlbumPageState extends State<PhotographeAlbumPage> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => StatefulBuilder(builder: (ctx, setM) {
         final confirmee = DateTime.tryParse(_album['selection_confirmee_le']?.toString() ?? '')?.toLocal();
@@ -570,6 +571,7 @@ class _PhotographeAlbumPageState extends State<PhotographeAlbumPage> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => StatefulBuilder(builder: (ctx, setM) {
         Future<void> apres(Future<void> f) async { await f; setM(() {}); }

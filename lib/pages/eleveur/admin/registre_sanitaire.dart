@@ -251,6 +251,7 @@ class _RegistreSanitairePageState extends State<RegistreSanitairePage> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) => Container(
@@ -558,6 +559,7 @@ class _RegistreSanitairePageState extends State<RegistreSanitairePage> {
                 final n = await showModalBottomSheet<int>(
                   context: context,
                   isScrollControlled: true,
+                  useSafeArea: true,
                   backgroundColor: Colors.white,
                   shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
                   builder: (_) => _CompleterRegistreSheet(uid: _uidRegistre, profileId: User_Info.activeProfileId),
@@ -875,6 +877,7 @@ class _ActeCard extends StatelessWidget {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) => Padding(
@@ -1138,6 +1141,7 @@ class _NouvelActePageState extends State<_NouvelActePage> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => StatefulBuilder(

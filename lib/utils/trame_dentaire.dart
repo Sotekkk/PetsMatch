@@ -60,7 +60,7 @@ Future<String?> ouvrirTrameDentaire(BuildContext context, {required String geste
   final ext = [...depart.extractions];
   if (!context.mounted) return null;
   return showModalBottomSheet<String>(
-    context: context, isScrollControlled: true,
+    context: context, isScrollControlled: true, useSafeArea: true,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
     builder: (ctx) => StatefulBuilder(builder: (ctx, setM) {
       final dents = dentsTriadan(chat);

@@ -747,6 +747,7 @@ class _RegistrePensionPageState extends State<RegistrePensionPage> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) => Container(
@@ -1165,6 +1166,7 @@ class _RegistrePensionPageState extends State<RegistrePensionPage> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => Container(
         constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.7),
@@ -1319,6 +1321,7 @@ class _RegistrePensionPageState extends State<RegistrePensionPage> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => PensionEditSheet(entree: entree, supa: _supa),
     );

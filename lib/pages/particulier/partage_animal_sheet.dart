@@ -27,6 +27,7 @@ Future<void> showPartageAnimalSheet(BuildContext context, String animalId, Strin
   await showModalBottomSheet(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     backgroundColor: Colors.white,
     shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24))),

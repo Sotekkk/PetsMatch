@@ -165,6 +165,7 @@ Future<Reproducteur?> choisirReproducteur(BuildContext context, {
   return showModalBottomSheet<Reproducteur>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     useRootNavigator: true,
     backgroundColor: Colors.white,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),

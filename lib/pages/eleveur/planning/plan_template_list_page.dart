@@ -135,6 +135,7 @@ class _PlanTemplateListPageState extends State<PlanTemplateListPage> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) => _ProtocolAuthSheet(
@@ -294,6 +295,7 @@ class _PlanTemplateListPageState extends State<PlanTemplateListPage> {
                       onApply: !canApply ? null : () => showModalBottomSheet(
                         context: context,
                         isScrollControlled: true,
+                        useSafeArea: true,
                         backgroundColor: Colors.white,
                         shape: const RoundedRectangleBorder(
                             borderRadius: BorderRadius.vertical(top: Radius.circular(20))),

@@ -236,6 +236,7 @@ class _ProfileSwitcherHeaderState extends State<ProfileSwitcherHeader> {
       context: context,
       backgroundColor: Colors.white,
       isScrollControlled: true,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),

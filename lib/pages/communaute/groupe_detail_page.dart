@@ -439,6 +439,7 @@ class _GroupeDetailPageState extends State<GroupeDetailPage> {
     final envoye = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) => Container(
@@ -566,6 +567,7 @@ class _GroupeDetailPageState extends State<GroupeDetailPage> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _LikesSheet(postId: postId, userProfiles: _userProfiles),
     );

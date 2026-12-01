@@ -67,6 +67,7 @@ class _BoutonDemandeRetraitLieuState extends State<BoutonDemandeRetraitLieu> {
     final envoye = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
         final commentaireRequis = raison == 'autre' || raison == 'doublon';
         final valide = raison != null && (!commentaireRequis || commentaireCtrl.text.trim().isNotEmpty);

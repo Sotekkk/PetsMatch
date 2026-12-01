@@ -163,6 +163,7 @@ Future<void> showDossierSeance(BuildContext context, Map<String, dynamic> rdv, {
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
     builder: (_) => _DossierSeance(rdv: rdv, nomClient: nomClient, prestation: prestation, animal: animal, depuisAgenda: depuisAgenda),
   );
@@ -298,6 +299,7 @@ class _DossierSeanceState extends State<_DossierSeance> {
     final choix = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => StatefulBuilder(builder: (ctx, setM) {
         Widget ligne(String cle, String titre, String sous) => CheckboxListTile(

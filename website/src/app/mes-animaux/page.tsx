@@ -13,9 +13,6 @@ import { usePlan } from '@/lib/use-plan';
 import { thumbUrl } from '@/lib/upload-media';
 import { changementsDestination, estAPlacer, estDansReproducteurs, libelleDestination, messageRefusDestination, type Destination } from '@/lib/statut-animal';
 import CessionModal, { type Reservation } from '@/components/animaux/CessionModal';
-import PorteePoidsModal from '@/components/animaux/PorteePoidsModal';
-import PorteeSoinModal from '@/components/animaux/PorteeSoinModal';
-import EditPorteeModal from '@/components/animaux/EditPorteeModal';
 import SuiviCessionsTab from '@/components/animaux/SuiviCessionsTab';
 import ContactAcquereurButton from '@/components/animaux/ContactAcquereurButton';
 
@@ -249,35 +246,6 @@ function AnimalCard({ a, tab, isBebe = false, reproducteur = false, reproPublic 
 }
 
 /** Menu « ⋯ » des actions d'une portée. */
-function MenuPortee({ actions }: { actions: { label: string; onClick?: () => void; href?: string }[] }) {
-  const [ouvert, setOuvert] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!ouvert) return;
-    const fermer = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOuvert(false); };
-    document.addEventListener('mousedown', fermer);
-    return () => document.removeEventListener('mousedown', fermer);
-  }, [ouvert]);
-  return (
-    <div ref={ref} className="relative">
-      <button type="button" onClick={() => setOuvert(o => !o)} aria-label="Autres actions de la portée" aria-expanded={ouvert}
-        className="h-9 w-9 rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-50 flex items-center justify-center">
-        <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
-      </button>
-      {ouvert && (
-        <div className="absolute right-0 top-10 z-20 w-60 bg-white border border-gray-200 rounded-lg shadow-lg py-1">
-          {actions.map(ac => ac.href ? (
-            <Link key={ac.label} href={ac.href} onClick={() => setOuvert(false)} className="block px-3 py-2 text-sm text-[#1F2A2E] hover:bg-gray-50">{ac.label}</Link>
-          ) : (
-            <button key={ac.label} type="button" onClick={() => { setOuvert(false); ac.onClick?.(); }}
-              className="w-full text-left px-3 py-2 text-sm text-[#1F2A2E] hover:bg-gray-50">{ac.label}</button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function MesAnimauxPageInner() {
   const { user, userData, loading, activeProfileId } = useAuth();
   const { plan } = usePlan();
@@ -301,8 +269,6 @@ function MesAnimauxPageInner() {
     return () => { annule = true; };
   }, [employeurParam, user]);
   const peut = (perm: string) => !estEmploye || !!employeur?.perms.includes(perm);
-  /** Profil propriétaire affiché : profil actif, ou profil élevage de l'employeur. */
-  const profilProprio: string | null = estEmploye ? (employeur?.profileId ?? null) : (activeProfileId ?? null);
   const qsEmployeur = estEmploye ? `?employeur=${encodeURIComponent(employeurParam)}` : '';
 
   const isEleveur = estEmploye || userData?.isElevage === true;
@@ -370,11 +336,6 @@ function MesAnimauxPageInner() {
   }, [tab, presentsSubTab, selectedPortee, cedesSubTab, vueBebes, router, employeurParam]);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-
-  // Modal soin portée
-  const [soinPorteeAnimals, setSoinPorteeAnimals] = useState<Animal[] | null>(null);
-  const [poidsPortee, setPoidsPortee] = useState<{ animals: Animal[]; dn: string | null } | null>(null);
-  const [editPorteeGroup, setEditPorteeGroup] = useState<{ pid: string; members: Animal[] } | null>(null);
 
   // Filtres présents
   const [filtreEspece, setFiltreEspece] = useState('tous');
@@ -1154,21 +1115,18 @@ function MesAnimauxPageInner() {
                     </h3>
                     <p className="text-xs text-gray-500 mt-0.5">{meta}</p>
                   </div>
+                  {/* Gestion de la portée : tout passe par son tableau de bord ; seule
+                      l'annonce reste en accès direct (parcours de création existant). */}
                   <div className="flex items-center gap-2">
                     <Link href={`/mes-animaux/portee/${encodeURIComponent(pid)}${qsEmployeur}`}
-                      className="h-9 px-3 inline-flex items-center rounded-lg border border-[#0C5C6C] text-[#0C5C6C] text-sm font-semibold hover:bg-[#E8F4F6]">
+                      className="h-9 px-3 inline-flex items-center rounded-lg bg-[#0C5C6C] hover:bg-[#094F5D] text-white text-sm font-semibold">
                       Tableau de bord
                     </Link>
-                    {isEleveur && !cedes && (
-                      <MenuPortee actions={[
-                        ...(peut('write_repro') ? [{ label: 'Modifier les informations de la portée', onClick: () => setEditPorteeGroup({ pid, members }) }] : []),
-                        { label: 'Courbes de poids', onClick: () => setPoidsPortee({ animals: animaux.filter(x => x.portee_id === pid), dn: first.date_naissance ?? null }) },
-                        ...(peut('write_sante') ? [{ label: 'Soin pour toute la portée', onClick: () => setSoinPorteeAnimals(members) }] : []),
-                        ...(!estEmploye ? [{ label: 'Créer une annonce', href: `/annonces/creer?portee_id=${pid}` }] : []),
-                      ]} />
-                    )}
-                    {cedes && (
-                      <MenuPortee actions={[{ label: 'Courbes de poids', onClick: () => setPoidsPortee({ animals: animaux.filter(x => x.portee_id === pid), dn: first.date_naissance ?? null }) }]} />
+                    {isEleveur && !cedes && !estEmploye && (
+                      <Link href={`/annonces/creer?portee_id=${encodeURIComponent(pid)}`}
+                        className="h-9 px-3 inline-flex items-center rounded-lg border border-gray-300 text-[#1F2A2E] text-sm font-semibold hover:bg-gray-50">
+                        Créer une annonce
+                      </Link>
                     )}
                   </div>
                 </div>
@@ -1246,40 +1204,6 @@ function MesAnimauxPageInner() {
         </div>
       )}
     </div>
-
-    {/* Modal soin portée */}
-    {soinPorteeAnimals && (
-      <PorteeSoinModal
-        animals={soinPorteeAnimals}
-        uid={ownerUid ?? user?.uid ?? ''}
-        activeProfileId={profilProprio}
-        onClose={() => setSoinPorteeAnimals(null)}
-      />
-    )}
-
-    {/* Modal courbes de poids portée */}
-    {poidsPortee && (
-      <PorteePoidsModal
-        animals={poidsPortee.animals}
-        dateNaissance={poidsPortee.dn}
-        onClose={() => setPoidsPortee(null)}
-      />
-    )}
-
-    {/* Modal modifier portée */}
-    {editPorteeGroup && (
-      <EditPorteeModal
-        pid={editPorteeGroup.pid}
-        members={editPorteeGroup.members}
-        uid={ownerUid ?? user?.uid ?? ''}
-        activeProfileId={profilProprio}
-        onClose={() => setEditPorteeGroup(null)}
-        onSaved={(fields) => {
-          setAnimaux(prev => prev.map(a => a.portee_id === editPorteeGroup.pid ? { ...a, ...fields } as Animal : a));
-          setEditPorteeGroup(null);
-        }}
-      />
-    )}
 
     {/* Modal cession */}
     {cederAnimal && user && (

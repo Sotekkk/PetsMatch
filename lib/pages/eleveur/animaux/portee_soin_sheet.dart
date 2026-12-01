@@ -66,6 +66,7 @@ class PorteeSoinSheet extends StatefulWidget {
     final result = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => PorteeSoinSheet(animals: animals, eleveurUid: eleveurUid, titre: titre, acteInitial: acteInitial,
           produitInitial: produitInitial, rappelInitial: rappelInitial, selectionInitiale: selectionInitiale, info: info),

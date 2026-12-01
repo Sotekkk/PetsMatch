@@ -610,6 +610,7 @@ class _UserParticulierFeedState extends State<UserParticulierFeed>
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => _UpdateLocationSheet(

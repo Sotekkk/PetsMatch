@@ -8,8 +8,6 @@ import 'package:PetsMatch/utils/statut_animal.dart';
 import 'package:PetsMatch/pages/eleveur/post/create_annonce_page.dart';
 import 'package:PetsMatch/services/chip_scanner_service.dart';
 import 'package:PetsMatch/services/chaleur_interval_service.dart';
-import 'package:PetsMatch/pages/eleveur/animaux/portee_soin_sheet.dart';
-import 'package:PetsMatch/pages/eleveur/animaux/portee_edit_sheet.dart';
 import 'package:PetsMatch/pages/eleveur/animaux/suivi_cessions_tab.dart';
 import 'package:PetsMatch/services/chaleurs_notif_service.dart';
 import 'package:PetsMatch/main.dart' show User_Info;
@@ -486,89 +484,8 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
     } catch (_) {}
   }
 
-  void _openAnnonceFromPortee(List<Map<String, dynamic>> members) {
-    if (members.isEmpty) return;
-    final first = members.first;
-    final espece = (first['espece'] as String?) ?? 'chien';
-    final race   = (first['race']   as String?) ?? '';
-    final dn     = first['date_naissance'] as String?;
-
-    // Chercher le père et la mère dans les animaux existants
-    Map<String, dynamic>? _findAnimal(String nom, String puce) {
-      if (nom.isEmpty && puce.isEmpty) return null;
-      try {
-        return _animauxData.firstWhere((a) =>
-          (nom.isNotEmpty  && (a['nom']            as String? ?? '') == nom)  ||
-          (puce.isNotEmpty && (a['identification'] as String? ?? '') == puce));
-      } catch (_) { return null; }
-    }
-
-    final nomPere  = (first['nom_pere']  as String?) ?? '';
-    final pucePere = (first['puce_pere'] as String?) ?? '';
-    final nomMere  = (first['nom_mere']  as String?) ?? '';
-    final puceMere = (first['puce_mere'] as String?) ?? '';
-
-    final pereData = _findAnimal(nomPere, pucePere);
-    final mereData = _findAnimal(nomMere, puceMere);
-
-    // Construire animaux_portee avec isLinked
-    final animauxPortee = members.map((m) {
-      final photo = (m['photo_url'] as String?) ?? '';
-      return <String, dynamic>{
-        'animalId':  m['id'],
-        'nom':       (m['nom']     as String?) ?? '',
-        'sexe':      (m['sexe']    as String?) ?? 'male',
-        'couleur':   (m['couleur'] as String?) ?? '',
-        'couleur_yeux': (m['couleur_yeux'] as String?) ?? '',
-        'photos':    photo.isNotEmpty ? [photo] : <String>[],
-        'statut':    'disponible',
-        'isLinked':  true,
-      };
-    }).toList();
-
-    final initialData = <String, dynamic>{
-      'type':           'portee',
-      'type_vente':     'vente',
-      'espece':         espece,
-      'race':           race,
-      'date_naissance': dn,
-      'nombre_bebes':   members.length,
-      'animaux_portee': animauxPortee,
-      // Père
-      if (pereData != null) ...{
-        'pere_animal_id':  pereData['id'],
-        'pere_nom':        (pereData['nom']            as String?) ?? nomPere,
-        'pere_puce':       (pereData['identification'] as String?) ?? pucePere,
-        'pere_race':       (pereData['race']           as String?) ?? '',
-        'pere_photo_url':  (pereData['photo_url']      as String?) ?? '',
-        'pere_couleur':    (pereData['couleur']        as String?) ?? '',
-        'pere_couleur_yeux': (pereData['couleur_yeux'] as String?) ?? '',
-        'pere_registre':   (pereData['pedigree_lof']   as String?) ?? '',
-      } else if (nomPere.isNotEmpty) ...{
-        'pere_nom':  nomPere,
-        'pere_puce': pucePere,
-      },
-      // Mère
-      if (mereData != null) ...{
-        'mere_animal_id':  mereData['id'],
-        'mere_nom':        (mereData['nom']            as String?) ?? nomMere,
-        'mere_puce':       (mereData['identification'] as String?) ?? puceMere,
-        'mere_race':       (mereData['race']           as String?) ?? (first['race_mere'] as String? ?? ''),
-        'mere_photo_url':  (mereData['photo_url']      as String?) ?? '',
-        'mere_couleur':    (mereData['couleur']        as String?) ?? '',
-        'mere_couleur_yeux': (mereData['couleur_yeux'] as String?) ?? '',
-        'mere_registre':   (mereData['pedigree_lof']   as String?) ?? '',
-      } else if (nomMere.isNotEmpty) ...{
-        'mere_nom':  nomMere,
-        'mere_puce': puceMere,
-        'mere_race': (first['race_mere'] as String?) ?? '',
-      },
-    };
-
-    Navigator.push(context, MaterialPageRoute(
-      builder: (_) => CreateAnnoncePage(initialData: initialData),
-    ));
-  }
+  void _openAnnonceFromPortee(List<Map<String, dynamic>> members) =>
+      ouvrirAnnonceDepuisPortee(context, members, _animauxData);
 
   Future<void> _regrouperEnPortee() async {
     if (_selectedIds.length < 2) {
@@ -689,6 +606,7 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) {
@@ -893,6 +811,7 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) {
@@ -1511,10 +1430,12 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
             decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: Colors.grey.shade300)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              // Gestion de la portée : tout passe par son tableau de bord ; seule
+              // l'annonce reste en accès direct (parcours de création existant).
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
-                child: Row(children: [
-                  Expanded(child: InkWell(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  InkWell(
                     onTap: () => _ouvrirPortee(pid),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(_titrePortee(first), style: const TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700,
@@ -1522,38 +1443,25 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
                       const SizedBox(height: 2),
                       Text(meta, style: TextStyle(fontFamily: 'Galey', fontSize: 12, color: Colors.grey.shade600)),
                     ]),
-                  )),
-                  OutlinedButton(
-                    onPressed: () => _ouvrirPortee(pid),
-                    style: OutlinedButton.styleFrom(foregroundColor: _teal, side: const BorderSide(color: _teal),
-                        minimumSize: const Size(0, 36), padding: const EdgeInsets.symmetric(horizontal: 10),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
-                    child: const Text('Tableau de bord', style: TextStyle(fontFamily: 'Galey', fontSize: 12.5, fontWeight: FontWeight.w700)),
                   ),
-                  PopupMenuButton<String>(
-                    tooltip: 'Autres actions de la portée',
-                    icon: const Icon(Icons.more_horiz, color: Color(0xFF4B5A60)),
-                    onSelected: (v) async {
-                      switch (v) {
-                        case 'modifier':
-                          final ok = await PorteeEditSheet.show(context, members);
-                          if (ok && mounted) _loadAnimaux();
-                        case 'poids':
-                          _ouvrirPortee(pid, onglet: 2);
-                        case 'soin':
-                          final ok = await PorteeSoinSheet.show(context, members);
-                          if (ok && mounted) _loadAnimaux();
-                        case 'annonce':
-                          _openAnnonceFromPortee(members);
-                      }
-                    },
-                    itemBuilder: (_) => [
-                      if (!cedes && _peut('write_repro')) const PopupMenuItem(value: 'modifier', child: Text('Modifier les informations de la portée', style: TextStyle(fontFamily: 'Galey', fontSize: 14))),
-                      const PopupMenuItem(value: 'poids', child: Text('Courbes de poids', style: TextStyle(fontFamily: 'Galey', fontSize: 14))),
-                      if (!cedes && _peut('write_sante')) const PopupMenuItem(value: 'soin', child: Text('Soin pour toute la portée', style: TextStyle(fontFamily: 'Galey', fontSize: 14))),
-                      if (!cedes && !_estEmploye) const PopupMenuItem(value: 'annonce', child: Text('Créer une annonce', style: TextStyle(fontFamily: 'Galey', fontSize: 14))),
-                    ],
-                  ),
+                  const SizedBox(height: 10),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    FilledButton(
+                      onPressed: () => _ouvrirPortee(pid),
+                      style: FilledButton.styleFrom(backgroundColor: _teal, minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+                      child: const Text('Tableau de bord', style: TextStyle(fontFamily: 'Galey', fontSize: 13, fontWeight: FontWeight.w700)),
+                    ),
+                    if (!cedes && !_estEmploye)
+                      OutlinedButton(
+                        onPressed: () => _openAnnonceFromPortee(members),
+                        style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFF1F2A2E), side: BorderSide(color: Colors.grey.shade400),
+                            minimumSize: const Size(0, 36), padding: const EdgeInsets.symmetric(horizontal: 14),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+                        child: const Text('Créer une annonce', style: TextStyle(fontFamily: 'Galey', fontSize: 13, fontWeight: FontWeight.w700)),
+                      ),
+                  ]),
                 ]),
               ),
               Divider(height: 1, thickness: 1, color: Colors.grey.shade200),
@@ -1797,6 +1705,7 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) {
@@ -2373,3 +2282,95 @@ class _AddOptionTile extends StatelessWidget {
   }
 }
 
+/// Annonce de portée préremplie (parcours CreateAnnoncePage existant) :
+/// petits à placer encore présents seulement, réservés gardés réservés
+/// (utils/statut_animal.dart). [animauxElevage] sert à retrouver les fiches
+/// du père et de la mère. Utilisée par Mes animaux et le tableau de bord de
+/// la portée. Miroir site : annonces/creer?portee_id=.
+void ouvrirAnnonceDepuisPortee(BuildContext context, List<Map<String, dynamic>> tous, List<Map<String, dynamic>> animauxElevage) {
+  final members = tous.where((m) => estAPlacer(m) && presenceDe(m) == 'present').toList();
+  if (members.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Aucun petit à placer dans cette portée.')));
+    return;
+  }
+  final first = members.first;
+  final espece = (first['espece'] as String?) ?? 'chien';
+  final race   = (first['race']   as String?) ?? '';
+  final dn     = first['date_naissance'] as String?;
+
+  // Chercher le père et la mère dans les animaux existants
+  Map<String, dynamic>? _findAnimal(String nom, String puce) {
+    if (nom.isEmpty && puce.isEmpty) return null;
+    try {
+      return animauxElevage.firstWhere((a) =>
+        (nom.isNotEmpty  && (a['nom']            as String? ?? '') == nom)  ||
+        (puce.isNotEmpty && (a['identification'] as String? ?? '') == puce));
+    } catch (_) { return null; }
+  }
+
+  final nomPere  = (first['nom_pere']  as String?) ?? '';
+  final pucePere = (first['puce_pere'] as String?) ?? '';
+  final nomMere  = (first['nom_mere']  as String?) ?? '';
+  final puceMere = (first['puce_mere'] as String?) ?? '';
+
+  final pereData = _findAnimal(nomPere, pucePere);
+  final mereData = _findAnimal(nomMere, puceMere);
+
+  // Construire animaux_portee avec isLinked
+  final animauxPortee = members.map((m) {
+    final photo = (m['photo_url'] as String?) ?? '';
+    return <String, dynamic>{
+      'animalId':  m['id'],
+      'nom':       (m['nom']     as String?) ?? '',
+      'sexe':      (m['sexe']    as String?) ?? 'male',
+      'couleur':   (m['couleur'] as String?) ?? '',
+      'couleur_yeux': (m['couleur_yeux'] as String?) ?? '',
+      'photos':    photo.isNotEmpty ? [photo] : <String>[],
+      'statut':    commercialDe(m) == 'reserve' ? 'reserve' : 'disponible',
+      'isLinked':  true,
+    };
+  }).toList();
+
+  final initialData = <String, dynamic>{
+    'type':           'portee',
+    'type_vente':     'vente',
+    'espece':         espece,
+    'race':           race,
+    'date_naissance': dn,
+    'nombre_bebes':   members.length,
+    'animaux_portee': animauxPortee,
+    // Père
+    if (pereData != null) ...{
+      'pere_animal_id':  pereData['id'],
+      'pere_nom':        (pereData['nom']            as String?) ?? nomPere,
+      'pere_puce':       (pereData['identification'] as String?) ?? pucePere,
+      'pere_race':       (pereData['race']           as String?) ?? '',
+      'pere_photo_url':  (pereData['photo_url']      as String?) ?? '',
+      'pere_couleur':    (pereData['couleur']        as String?) ?? '',
+      'pere_couleur_yeux': (pereData['couleur_yeux'] as String?) ?? '',
+      'pere_registre':   (pereData['pedigree_lof']   as String?) ?? '',
+    } else if (nomPere.isNotEmpty) ...{
+      'pere_nom':  nomPere,
+      'pere_puce': pucePere,
+    },
+    // Mère
+    if (mereData != null) ...{
+      'mere_animal_id':  mereData['id'],
+      'mere_nom':        (mereData['nom']            as String?) ?? nomMere,
+      'mere_puce':       (mereData['identification'] as String?) ?? puceMere,
+      'mere_race':       (mereData['race']           as String?) ?? (first['race_mere'] as String? ?? ''),
+      'mere_photo_url':  (mereData['photo_url']      as String?) ?? '',
+      'mere_couleur':    (mereData['couleur']        as String?) ?? '',
+      'mere_couleur_yeux': (mereData['couleur_yeux'] as String?) ?? '',
+      'mere_registre':   (mereData['pedigree_lof']   as String?) ?? '',
+    } else if (nomMere.isNotEmpty) ...{
+      'mere_nom':  nomMere,
+      'mere_puce': puceMere,
+      'mere_race': (first['race_mere'] as String?) ?? '',
+    },
+  };
+
+  Navigator.push(context, MaterialPageRoute(
+    builder: (_) => CreateAnnoncePage(initialData: initialData),
+  ));
+}

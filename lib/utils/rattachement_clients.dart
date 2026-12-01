@@ -42,6 +42,7 @@ Future<void> proposerRattachementClients(BuildContext context, {VoidCallback? on
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
     builder: (_) => _Rattachement(props: props, onRattache: onRattache),
   );

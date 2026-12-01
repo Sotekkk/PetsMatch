@@ -60,6 +60,7 @@ class _PhotographePrestationsPageState extends State<PhotographePrestationsPage>
     final result = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) => _PrestationForm(existing: existing),
     );

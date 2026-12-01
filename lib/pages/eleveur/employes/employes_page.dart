@@ -379,6 +379,7 @@ class _EmployesTabState extends State<_EmployesTab> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _AddEmployeSheet(uid: _ownerUid ?? _uid, nomElevage: _nomElevage, teal: widget.teal, dark: widget.dark,
           isAssociation: widget.isAssociation, profileType: widget.profileType, type: type),
@@ -390,6 +391,7 @@ class _EmployesTabState extends State<_EmployesTab> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => AddEmployeManuelSheet(
         uid: _ownerUid ?? _uid, teal: widget.teal,
@@ -599,6 +601,7 @@ class _EmployeCard extends StatelessWidget {
             onPressed: () => showModalBottomSheet(
               context: context,
               isScrollControlled: true,
+              useSafeArea: true,
               backgroundColor: Colors.white,
               shape: const RoundedRectangleBorder(
                   borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
@@ -612,6 +615,7 @@ class _EmployeCard extends StatelessWidget {
             await showModalBottomSheet(
               context: context,
               isScrollControlled: true,
+              useSafeArea: true,
               backgroundColor: Colors.transparent,
               builder: (_) => _PermissionsSheet(
                 employeId: employeId,
@@ -847,6 +851,7 @@ Future<void> ouvrirAccesEmploye(BuildContext context, {required Object employeId
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _PermissionsSheet(employeId: employeId.toString(), nom: nom, teal: teal),
     );
@@ -1938,6 +1943,7 @@ class _TachesTabState extends State<_TachesTab> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _EditTacheSheet(
         tache: tache,
@@ -2179,6 +2185,7 @@ class _TachesTabState extends State<_TachesTab> {
         await showModalBottomSheet(
           context: context,
           isScrollControlled: true,
+          useSafeArea: true,
           backgroundColor: Colors.transparent,
           builder: (_) => _ProtoDetailSheet(
             groupe: groupe,
@@ -3939,6 +3946,7 @@ class _MesEmployeursPageState extends State<MesEmployeursPage> {
                           onCongeTap: employeId == null ? null : () => showModalBottomSheet(
                             context: context,
                             isScrollControlled: true,
+                            useSafeArea: true,
                             backgroundColor: Colors.transparent,
                             builder: (_) => _DemanderCongeSheet(
                               employeId: employeId, employerNom: nom, teal: _teal, dark: _dark,
@@ -5581,6 +5589,7 @@ class _EmployeurDetailPageState extends State<EmployeurDetailPage>
         await showModalBottomSheet(
           context: context,
           isScrollControlled: true,
+          useSafeArea: true,
           backgroundColor: Colors.transparent,
           builder: (_) => _ProtoDetailSheet(
             groupe: groupe,

@@ -116,6 +116,7 @@ Future<void> showDossierGarde(BuildContext context, Map<String, dynamic> rdv, {V
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
     builder: (ctx) {
       Widget section(String t) => Padding(

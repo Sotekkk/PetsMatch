@@ -238,6 +238,7 @@ class _PromenadeDetailPageState extends State<PromenadeDetailPage> {
       await showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
+        useSafeArea: true,
         backgroundColor: Colors.transparent,
         builder: (ctx) => StatefulBuilder(builder: (ctx, setModal) => DraggableScrollableSheet(
           initialChildSize: 0.6, maxChildSize: 0.9, minChildSize: 0.4, expand: false,

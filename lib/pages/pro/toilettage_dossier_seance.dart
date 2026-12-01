@@ -303,6 +303,7 @@ Future<void> finSeanceToilettage(BuildContext context, Map<String, dynamic> rdv,
   final choix = await showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
     builder: (ctx) => StatefulBuilder(builder: (ctx, setM) {
       Widget ligne(String cle, String titre, [String? sous]) => CheckboxListTile(
@@ -545,6 +546,7 @@ Future<void> showDossierToilettage(BuildContext context, Map<String, dynamic> rd
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
     builder: (_) => _DossierToilettage(rdv: rdv, nomClient: nomClient, prestation: prestation, animal: animal, depuisAgenda: depuisAgenda),
   );

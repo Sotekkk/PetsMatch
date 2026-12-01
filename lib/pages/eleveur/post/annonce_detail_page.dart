@@ -507,6 +507,7 @@ class _AnnonceDetailPageState extends State<AnnonceDetailPage> {
                 ? () => showModalBottomSheet(
                     context: context,
                     isScrollControlled: true,
+                    useSafeArea: true,
                     backgroundColor: Colors.transparent,
                     builder: (_) => _LikersSheet(annonceId: widget.annonceId))
                 : null,
@@ -1100,7 +1101,7 @@ class _BabyCardState extends State<_BabyCard> {
 
     return GestureDetector(
       onTap: () => showModalBottomSheet(
-        context: context, isScrollControlled: true,
+        context: context, isScrollControlled: true, useSafeArea: true,
         backgroundColor: Colors.transparent,
         builder: (_) => _BabyDetailSheet(animal: animal)),
       child: Container(
@@ -1186,6 +1187,7 @@ class _BabyCardState extends State<_BabyCard> {
                 onTap: () => showModalBottomSheet(
                   context: context,
                   isScrollControlled: true,
+                  useSafeArea: true,
                   backgroundColor: Colors.transparent,
                   builder: (_) => _LikersSheet(
                     annonceId: widget.annonceId,
@@ -1623,6 +1625,7 @@ class _ParentColumn extends StatelessWidget {
   void _details(BuildContext context) => showModalBottomSheet(
         context: context,
         isScrollControlled: true,
+        useSafeArea: true,
         backgroundColor: Colors.transparent,
         builder: (_) => _ParentDetailSheet(
           sexe: sexe, label: label, color: color,

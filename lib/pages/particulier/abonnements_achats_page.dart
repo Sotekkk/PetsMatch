@@ -127,6 +127,7 @@ class _AbonnementsAchatsPageState extends State<AbonnementsAchatsPage> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => CreditPacksSheet(
         packs: _packs,

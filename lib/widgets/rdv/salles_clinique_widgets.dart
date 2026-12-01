@@ -169,6 +169,7 @@ Future<bool> reserverSalleSheet(BuildContext context, {
   final ok = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
     builder: (ctx) => StatefulBuilder(builder: (ctx, setM) {
       Widget chip(String label, bool sel, VoidCallback onTap) => ChoiceChip(

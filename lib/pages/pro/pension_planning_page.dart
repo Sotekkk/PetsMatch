@@ -234,6 +234,7 @@ class _PensionPlanningPageState extends State<PensionPlanningPage> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => PensionEditSheet(entree: entree, supa: _supa),
     );

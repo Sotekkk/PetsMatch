@@ -458,6 +458,7 @@ class _CreateAnnonceChevalPageState extends State<CreateAnnonceChevalPage> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
@@ -509,6 +510,7 @@ class _CreateAnnonceChevalPageState extends State<CreateAnnonceChevalPage> {
       context: context,
       backgroundColor: Colors.white,
       isScrollControlled: true,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) => DraggableScrollableSheet(
         expand: false,
@@ -557,6 +559,7 @@ class _CreateAnnonceChevalPageState extends State<CreateAnnonceChevalPage> {
       context: context,
       backgroundColor: Colors.white,
       isScrollControlled: true,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) => StatefulBuilder(builder: (ctx, setSheet) {
         final query = ctrl.text.trim().toLowerCase();

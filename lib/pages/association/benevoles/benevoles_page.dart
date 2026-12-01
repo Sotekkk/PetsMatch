@@ -217,6 +217,7 @@ class _BenevolesPageState extends State<BenevolesPage> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
@@ -260,6 +261,7 @@ class _BenevolesPageState extends State<BenevolesPage> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _SearchBenevoleSheet(uid: uid, onAdded: _load),
     );

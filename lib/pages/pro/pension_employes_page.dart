@@ -88,6 +88,7 @@ class _PensionEmployesPageState extends State<PensionEmployesPage> {
     final result = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) => _EmployePensionForm(employe: employe),
     );

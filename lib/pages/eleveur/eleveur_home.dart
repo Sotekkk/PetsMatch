@@ -1021,6 +1021,7 @@ class _EleveurHomePageState extends State<EleveurHomePage> with RouteAware {
             context: context,
             useRootNavigator: true,
             isScrollControlled: true,
+            useSafeArea: true,
             backgroundColor: Colors.transparent,
             builder: (_) => const ChipSearchSheet(),
           )),

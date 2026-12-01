@@ -1078,6 +1078,7 @@ class _AgendaPageState extends State<AgendaPage> {
                 await showModalBottomSheet(
                   context: context,
                   isScrollControlled: true,
+                  useSafeArea: true,
                   backgroundColor: Colors.transparent,
                   builder: (_) => _AgendaProtoSheet(
                     groupe: groupe, label: label, emoji: emoji,
@@ -2341,6 +2342,7 @@ class _EventTile extends StatelessWidget {
     return showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => StatefulBuilder(builder: (ctx, setM) => Padding(
         padding: EdgeInsets.fromLTRB(24, 20, 24, MediaQuery.of(ctx).viewInsets.bottom + 32),
@@ -2433,6 +2435,7 @@ class _EventTile extends StatelessWidget {
     final chosen = await showModalBottomSheet<DateTime>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => StatefulBuilder(
@@ -4501,6 +4504,7 @@ class AddTacheSheetState extends State<AddTacheSheet> {
                     final created = await showModalBottomSheet<bool>(
                       context: context,
                       isScrollControlled: true,
+                      useSafeArea: true,
                       backgroundColor: Colors.transparent,
                       builder: (_) => AddEmployeManuelSheet(uid: widget.uid, teal: _kTeal, profilSource: widget.profilSource),
                     );

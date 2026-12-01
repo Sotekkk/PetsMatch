@@ -291,6 +291,7 @@ class _LieuDetailPageState extends State<LieuDetailPage> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) => _AvisDetailSheet(
@@ -484,6 +485,7 @@ class _LieuDetailPageState extends State<LieuDetailPage> {
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setS) => Padding(
         padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
         child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -586,6 +588,7 @@ class _LieuDetailPageState extends State<LieuDetailPage> {
     final envoye = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
         Widget trois(String t, bool? v, ValueChanged<bool?> on) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -1226,6 +1229,7 @@ class _LieuDetailPageState extends State<LieuDetailPage> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),

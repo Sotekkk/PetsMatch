@@ -132,6 +132,7 @@ class _MesAnnoncesPageState extends State<MesAnnoncesPage> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _QuotaSheet(
         onBuyExtra: () async {
@@ -552,6 +553,7 @@ class _AnnonceCardState extends State<_AnnonceCard> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _AnnonceStatsSheet(annonceId: widget.id, titre: widget.data['titre'] as String? ?? ''),
     );
@@ -778,6 +780,7 @@ class _AnnonceCardState extends State<_AnnonceCard> {
 Future<void> showAnnonceStats(BuildContext context, String annonceId, String titre) => showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _AnnonceStatsSheet(annonceId: annonceId, titre: titre),
     );

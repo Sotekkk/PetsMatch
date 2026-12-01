@@ -17,7 +17,7 @@ import 'package:PetsMatch/pages/agenda/agenda_page.dart';
 import 'package:PetsMatch/pages/eleveur/animaux/acquereur_contact.dart' show ContactAcquereurButton;
 import 'package:PetsMatch/pages/eleveur/admin/registre_sanitaire.dart' show moiIntervenant;
 import 'package:PetsMatch/pages/eleveur/animaux/animal_fiche.dart';
-import 'package:PetsMatch/pages/eleveur/animaux/mes_animaux.dart' show EmployeurAnimauxContexte;
+import 'package:PetsMatch/pages/eleveur/animaux/mes_animaux.dart' show EmployeurAnimauxContexte, ouvrirAnnonceDepuisPortee;
 import 'package:PetsMatch/pages/eleveur/animaux/portee_edit_sheet.dart';
 import 'package:PetsMatch/pages/eleveur/animaux/portee_soin_sheet.dart';
 import 'package:PetsMatch/utils/portee_donnees.dart';
@@ -201,6 +201,19 @@ class _PorteeDashboardPageState extends State<PorteeDashboardPage> with SingleTi
     if (ok) _charger();
   }
 
+  /// Même parcours que la carte de portée de Mes animaux (CreateAnnoncePage préremplie).
+  Future<void> _annonce() async {
+    final ids = [_d?.pere?.id, _d?.mere?.id].whereType<String>().toList();
+    var parents = <Map<String, dynamic>>[];
+    if (ids.isNotEmpty) {
+      try {
+        parents = List<Map<String, dynamic>>.from(await _supa.from('animaux').select().inFilter('id', ids));
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    ouvrirAnnonceDepuisPortee(context, _chiots, parents);
+  }
+
   Future<void> _supprimer(String table, String id, String question) async {
     final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
       content: Text(question, style: _ts),
@@ -252,7 +265,7 @@ class _PorteeDashboardPageState extends State<PorteeDashboardPage> with SingleTi
         backgroundColor: Colors.white, foregroundColor: _dark, elevation: 0, scrolledUnderElevation: 0,
         title: Text(titre, style: const TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700, fontSize: 17, color: _dark)),
         actions: [
-          if (_peutSante || _peutRepro) PopupMenuButton<String>(
+          if (_peutSante || _peutRepro || (_titulaire && !_estEmploye)) PopupMenuButton<String>(
             tooltip: 'Actions rapides',
             icon: const Icon(Icons.bolt_outlined),
             onSelected: (v) {
@@ -263,6 +276,7 @@ class _PorteeDashboardPageState extends State<PorteeDashboardPage> with SingleTi
                 case 'alim': _alimentation();
                 case 'modif': _modifier();
                 case 'reglages': _reglages();
+                case 'annonce': _annonce();
               }
             },
             itemBuilder: (_) => [
@@ -272,6 +286,7 @@ class _PorteeDashboardPageState extends State<PorteeDashboardPage> with SingleTi
               if (_peutSante && !d.tablesAbsentes) ..._menuItem('alim', "Modifier l'alimentation", Icons.restaurant_outlined),
               if (_peutRepro) ..._menuItem('modif', 'Modifier les informations', Icons.edit_outlined),
               if (_peutSante && !d.tablesAbsentes) ..._menuItem('reglages', 'Photo et seuils de vigilance', Icons.tune),
+              if (_titulaire && !_estEmploye) ..._menuItem('annonce', 'Créer une annonce', Icons.campaign_outlined),
             ],
           ),
           if (_peutSante) PopupMenuButton<String>(

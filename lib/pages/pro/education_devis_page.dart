@@ -248,6 +248,7 @@ class _DevisPageState extends State<DevisPage> {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _DevisFormSheet(existing: d, prefill: DevisPrefill(
         animalId: d['animal_id']?.toString(),
@@ -266,6 +267,7 @@ class _DevisPageState extends State<DevisPage> {
     final created = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _DevisFormSheet(prefill: prefill),
     );

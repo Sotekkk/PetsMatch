@@ -160,6 +160,7 @@ class _CogerancePageState extends State<CogerancePage> {
     final picked = await showModalBottomSheet<_UserPick>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => _RechercheCogerantSheet(excludeUid: _uid),

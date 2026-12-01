@@ -305,7 +305,7 @@ Future<bool> showDocumentProSheet(BuildContext context, {
   var envoyer = false;
   var enCours = false;
   final ok = await showModalBottomSheet<bool>(
-    context: context, isScrollControlled: true,
+    context: context, isScrollControlled: true, useSafeArea: true,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
     builder: (ctx) => StatefulBuilder(builder: (ctx, setM) => Padding(
       padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),

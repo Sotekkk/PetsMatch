@@ -1163,7 +1163,7 @@ class _CompteRenduPageState extends State<CompteRenduPage>
     final dansCtrl = TextEditingController();
     var dansUnite = 'mois';
     final res = await showModalBottomSheet<_VaccinCr>(
-      context: context, isScrollControlled: true,
+      context: context, isScrollControlled: true, useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => StatefulBuilder(builder: (ctx, setM) {
         Widget chipRappel(String l, DateTime? d) => ChoiceChip(
@@ -1246,7 +1246,7 @@ class _CompteRenduPageState extends State<CompteRenduPage>
         _PhaseEdit.de(p),
     ];
     final res = await showModalBottomSheet<_TraitementCr>(
-      context: context, isScrollControlled: true,
+      context: context, isScrollControlled: true, useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => StatefulBuilder(builder: (ctx, setM) {
         ChoiceChip chip(String l, bool sel, VoidCallback onTap) => ChoiceChip(
@@ -1892,6 +1892,7 @@ class _CompteRenduPageState extends State<CompteRenduPage>
     final choix = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => StatefulBuilder(builder: (ctx, setM) {
         Widget ligne(String cle, String titre, [String? sous, bool actif = true]) => CheckboxListTile(
@@ -2271,7 +2272,7 @@ class _CompteRenduPageState extends State<CompteRenduPage>
           _ => 'Notes (facultatif)',
         };
     final res = await showModalBottomSheet<_SoinCr>(
-      context: context, isScrollControlled: true,
+      context: context, isScrollControlled: true, useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => StatefulBuilder(builder: (ctx, setM) {
         ChoiceChip chip(String l, bool sel, VoidCallback onTap) => ChoiceChip(
@@ -2341,7 +2342,7 @@ class _CompteRenduPageState extends State<CompteRenduPage>
     String? stock;
     double? nombre(String t) => double.tryParse(t.trim().replaceAll(',', '.').replaceAll(' ', ''));
     final res = await showModalBottomSheet<_ProduitCr>(
-      context: context, isScrollControlled: true,
+      context: context, isScrollControlled: true, useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => StatefulBuilder(builder: (ctx, setM) => Padding(
         padding: EdgeInsets.fromLTRB(20, 16, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),

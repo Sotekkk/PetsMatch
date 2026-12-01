@@ -1118,6 +1118,7 @@ class _SocialFeedPageState extends State<SocialFeedPage> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _CreatePostSheet(
         myUid: _uid!,
@@ -1130,6 +1131,7 @@ class _SocialFeedPageState extends State<SocialFeedPage> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _SearchSheet(myUid: _uid ?? ''),
     );
@@ -1397,6 +1399,7 @@ Future<bool?> openCreatePostSheet(
   return showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     backgroundColor: Colors.transparent,
     builder: (_) => _CreatePostSheet(
       myUid: myUid,
@@ -2066,6 +2069,7 @@ class _FeedListState extends State<_FeedList>
             onComment: () => showModalBottomSheet(
               context: context,
               isScrollControlled: true,
+              useSafeArea: true,
               backgroundColor: Colors.transparent,
               builder: (_) => _CommentsSheet(
                 postId: effectiveId,
@@ -3090,6 +3094,7 @@ class _MyPostsListState extends State<_MyPostsList>
     final saved = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _EditPostSheet(controller: ctrl),
     );
@@ -5329,6 +5334,7 @@ class _SocialProfilePageState extends State<SocialProfilePage> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _CosmeticsShopSheet(
         myUid: widget.myUid,
@@ -6189,7 +6195,7 @@ class _PostDetailSheetState extends State<_PostDetailSheet> {
     if (_autoOpenedComments || !mounted) return;
     _autoOpenedComments = true;
     showModalBottomSheet(
-      context: context, isScrollControlled: true, backgroundColor: Colors.transparent,
+      context: context, isScrollControlled: true, useSafeArea: true, backgroundColor: Colors.transparent,
       builder: (_) => _CommentsSheet(
         postId: _effectiveId,
         myUid: widget.myUid,
@@ -6313,7 +6319,7 @@ class _PostDetailSheetState extends State<_PostDetailSheet> {
           },
           onDelete: () => Navigator.pop(context),
           onComment: () => showModalBottomSheet(
-            context: context, isScrollControlled: true, backgroundColor: Colors.transparent,
+            context: context, isScrollControlled: true, useSafeArea: true, backgroundColor: Colors.transparent,
             builder: (_) => _CommentsSheet(
               postId: _effectiveId,
               myUid: widget.myUid,
@@ -6465,6 +6471,7 @@ void _showPostLikes(BuildContext context, String postId, String myUid) {
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     backgroundColor: Colors.transparent,
     builder: (_) => _PostLikesSheet(postId: postId, myUid: myUid),
   );
@@ -6692,6 +6699,7 @@ class _CosmeticsShopSheetState extends State<_CosmeticsShopSheet>
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => CreditPacksSheet(
         packs: _packs,
