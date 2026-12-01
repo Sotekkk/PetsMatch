@@ -1,3 +1,5 @@
+import 'package:PetsMatch/pages/eleveur/animaux/portee_dashboard_page.dart';
+import 'package:PetsMatch/utils/statut_animal.dart';
 import 'package:PetsMatch/widgets/dashboard/dashboard_kit.dart';
 import 'package:PetsMatch/utils/ages_plausibles.dart';
 import 'package:PetsMatch/utils/especes_elevees.dart';
@@ -50,7 +52,74 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
 
   // ── Étapes : 1 Annonce et animal · 2 Santé et origines · 3 Publication
   int _etape = 1;
-  static const _etapes = ['Annonce et animal', 'Santé et origines', 'Publication'];
+  List<String> get _etapes => _modePortee
+      ? const ['Chiots à publier', 'Informations et conditions', 'Aperçu et publication']
+      : const ['Annonce et animal', 'Santé et origines', 'Publication'];
+
+  // ── Annonce créée depuis une portée existante : vente de chiots déjà
+  // enregistrés. Type, portée, espèce, race, naissance et parents repris des
+  // fiches (lecture seule) ; l'annonce ne crée ni ne modifie aucun animal.
+  // Un chiot sélectionné = annonce individuelle, plusieurs = annonce groupée.
+  // Miroir site : annonces/creer (?portee_id=).
+  String? _porteeId;
+  bool get _modePortee => _porteeId != null;
+  List<Map<String, dynamic>> _chiotsPortee = [];
+  Set<String> _selection = {};
+  final _prixCommunCtrl = TextEditingController();
+  final Map<String, TextEditingController> _prixChiotCtrls = {};
+  final _conditionsVenteCtrl = TextEditingController();
+  final _modalitesCtrl = TextEditingController();
+  bool _selectionRestauree = false;
+
+  List<Map<String, dynamic>> get _choisis =>
+      _chiotsPortee.where((c) => _selection.contains(c['id'].toString()) && commercialDe(c) == 'disponible').toList();
+  TextEditingController _prixCtrlChiot(String id) => _prixChiotCtrls.putIfAbsent(id, () => TextEditingController());
+  String _prixDe(String id) {
+    final p = _prixChiotCtrls[id]?.text.trim() ?? '';
+    return p.isNotEmpty ? p : _prixCommunCtrl.text.trim();
+  }
+
+  Future<void> _chargerChiotsPortee() async {
+    final pid = _porteeId;
+    if (pid == null) return;
+    try {
+      final rows = List<Map<String, dynamic>>.from(await Supabase.instance.client.from('animaux')
+          .select('id, nom, sexe, espece, race, couleur, couleur_yeux, identification, date_naissance, photo_url, statut, destination, reproducteur, is_retraite, portee_id')
+          .eq('portee_id', pid).order('nom'));
+      if (!mounted) return;
+      final dispo = rows.where((c) => commercialDe(c) == 'disponible').toList();
+      setState(() {
+        _chiotsPortee = rows;
+        if (!_selectionRestauree) {
+          _selection = dispo.map((c) => c['id'].toString()).toSet();
+          _type = 'portee'; _typeVente = 'vente'; _cessionMemo = 'vente';
+          if (rows.isNotEmpty) {
+            _espece = (rows.first['espece'] ?? _espece).toString();
+            _raceCtrl.text = (rows.first['race'] ?? '').toString();
+            _dateNaissance = DateTime.tryParse((rows.first['date_naissance'] ?? '').toString());
+          }
+          if (_photosUrls.isEmpty) {
+            _photosUrls = dispo.map((c) => (c['photo_url'] ?? '').toString()).where((u) => u.isNotEmpty).take(5).toList();
+          }
+        }
+      });
+      // Santé : reprise du carnet (vaccin, vermifuge, identification de tous les chiots proposés).
+      if (_selectionRestauree || dispo.isEmpty) return;
+      final ids = dispo.map((c) => c['id'].toString()).toList();
+      final r = await Future.wait([
+        Supabase.instance.client.from('vaccinations').select('animal_id').inFilter('animal_id', ids),
+        Supabase.instance.client.from('vermifuges').select('animal_id').inFilter('animal_id', ids),
+      ]);
+      bool tousOnt(List l) => ids.every((i) => l.any((x) => x['animal_id'] == i));
+      if (mounted) {
+        setState(() {
+          _vaccines = tousOnt(r[0]);
+          _vermifuge = tousOnt(r[1]);
+          _identification = dispo.every((c) => (c['identification'] ?? '').toString().trim().isNotEmpty);
+        });
+      }
+    } catch (_) {}
+  }
   int? _dureePlan;
   // Père : mes animaux / réseau PetsMatch / saisie manuelle
   String _pereSource = 'mien';
@@ -275,6 +344,7 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
     super.initState();
     _loadBreeds();
     _loadInitialData();
+    if (_modePortee) _chargerChiotsPortee();
     _chargerOffresBoost();
     if (widget.initialData == null) {
       final es = _breederSpecies;
@@ -320,6 +390,9 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
     'niveau_recommande': _niveauEquide, 'palmares': _palmaresCtrl.text, 'indice_iso': _isoCtrl.text, 'indice_idr': _idrCtrl.text,
     'indice_icc': _iccCtrl.text, 'video_monte_url': _videoMonteUrl, 'video_libre_url': _videoLibreUrl,
     'photos': _photosUrls, 'photos_locales': _photosFiles.map((f) => f.path).toList(), 'etape': _etape,
+    'portee_id': _porteeId, 'selection': _selection.toList(), 'prix_commun': _prixCommunCtrl.text,
+    'prix_chiots': {for (final e in _prixChiotCtrls.entries) e.key: e.value.text},
+    'conditions_vente': _conditionsVenteCtrl.text, 'modalites_reservation': _modalitesCtrl.text,
   };
 
   void _depuisMap(Map<String, dynamic> d) {
@@ -360,6 +433,16 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
     // Photos prises sur l'appareil : seulement celles encore présentes
     _photosFiles = ((d['photos_locales'] as List?) ?? []).map((p) => File(p.toString())).where((f) => f.existsSync()).toList();
     _etape = (d['etape'] as num?)?.toInt() ?? 1;
+    final pid = d['portee_id']?.toString();
+    if (pid != null && pid.isNotEmpty) {
+      _porteeId = pid;
+      _selectionRestauree = true;
+      _selection = List<String>.from((d['selection'] as List?) ?? const []).toSet();
+      _prixCommunCtrl.text = t('prix_commun');
+      ((d['prix_chiots'] as Map?) ?? const {}).forEach((k, v) => _prixCtrlChiot(k.toString()).text = (v ?? '').toString());
+      _conditionsVenteCtrl.text = t('conditions_vente'); _modalitesCtrl.text = t('modalites_reservation');
+      _chargerChiotsPortee();
+    }
   }
 
   Future<void> _lireBrouillonLocal() async {
@@ -390,6 +473,22 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
   void _loadInitialData() {
     final d = widget.initialData;
     if (d == null) return;
+    final extra = d['extra_data'] is Map ? Map<String, dynamic>.from(d['extra_data'] as Map) : const <String, dynamic>{};
+    // Création ou brouillon seulement : une annonce publiée se modifie par le parcours habituel.
+    if (widget.annonceId == null || _estBrouillon) _porteeId = (d['portee_id'] ?? extra['portee_id'])?.toString();
+    if (_porteeId != null && extra['portee_id'] != null) {
+      // Brouillon repris : sélection, prix et conditions conservés.
+      _selectionRestauree = true;
+      final lies = List<Map>.from(d['animaux_portee'] ?? const []).where((b) => b['animalId'] != null).toList();
+      _selection = lies.isNotEmpty ? lies.map((b) => b['animalId'].toString()).toSet()
+          : {if (d['animal_id'] != null) d['animal_id'].toString()};
+      for (final b in lies) {
+        if ((b['prix'] ?? '').toString().isNotEmpty) _prixCtrlChiot(b['animalId'].toString()).text = b['prix'].toString();
+      }
+      if (d['animal_id'] != null && d['prix'] != null) _prixCommunCtrl.text = _toNum(d['prix'])?.toStringAsFixed(0) ?? '';
+      _conditionsVenteCtrl.text = (extra['conditions_vente'] ?? '').toString();
+      _modalitesCtrl.text = (extra['modalites_reservation'] ?? '').toString();
+    }
     _type      = d['type'] ?? 'portee';
     _typeVente = d['type_vente'] ?? d['typeVente'] ?? 'vente';
     _espece    = d['espece'] ?? 'chien';
@@ -772,6 +871,19 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
   /// Contrôles par étape (mêmes règles légales qu'à la publication).
   String? _erreurEtape(int n) {
     final chienChat = _espece == 'chien' || _espece == 'chat';
+    if (_modePortee) {
+      // Données d'élevage : à corriger sur la fiche portée / la fiche du chiot, jamais ici.
+      final choisis = _choisis;
+      if (n == 1 && choisis.isEmpty) return 'Sélectionnez au moins un chiot disponible.';
+      if (n == 1 && chienChat && _dateNaissance == null) return 'Date de naissance de la portée manquante : complétez-la sur la fiche de la portée.';
+      if (n == 2 && chienChat && choisis.length == 1 && (choisis.first['identification'] ?? '').toString().trim().isEmpty) {
+        return 'Identification de ${choisis.first['nom'] ?? 'ce chiot'} manquante : renseignez sa puce sur sa fiche — art. L212-10.';
+      }
+      if (n == 2 && chienChat && choisis.length > 1 && _merePuceCtrl.text.trim().isEmpty) {
+        return 'Identification de la mère manquante : renseignez sa puce sur sa fiche — art. L214-8.';
+      }
+      return null;
+    }
     if (n == 1) {
       if (_raceCtrl.text.trim().isEmpty && _titreCtrl.text.trim().isEmpty) return 'Veuillez saisir une race.';
       if (chienChat && _type == 'portee' && _dateNaissance == null) return 'Obligatoire : date de naissance de la portée.';
@@ -820,8 +932,16 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
       return;
     }
 
+    if (_modePortee && !brouillon) {
+      final err = _erreurEtape(1) ?? _erreurEtape(2);
+      if (err != null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err, style: const TextStyle(fontFamily: 'Galey'))));
+        return;
+      }
+    }
+
     // ── Champs légaux obligatoires (Code rural français) ──────────────────
-    if (!brouillon && _type == 'animal' && _typeVente != 'saillie' && _dateNaissanceAnimal == null) {
+    if (!brouillon && !_modePortee && _type == 'animal' && _typeVente != 'saillie' && _dateNaissanceAnimal == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Obligatoire : date de naissance de l\'animal.', style: TextStyle(fontFamily: 'Galey'))));
       return;
@@ -1142,6 +1262,45 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
       supaData['is_suspect'] = _suspectReasons.isNotEmpty;
       supaData['suspect_reasons'] = _suspectReasons;
 
+      // Portée : l'annonce référence les fiches (animalId / animal_id), sans les copier ni les modifier.
+      if (_modePortee) {
+        final choisis = _choisis;
+        double? prixNum(String v) => double.tryParse(v.replaceAll(',', '.'));
+        final extra = {
+          'portee_id': _porteeId,
+          'conditions_vente': _conditionsVenteCtrl.text.trim().isEmpty ? null : _conditionsVenteCtrl.text.trim(),
+          'modalites_reservation': _modalitesCtrl.text.trim().isEmpty ? null : _modalitesCtrl.text.trim(),
+        };
+        final dn = _dateNaissance?.toIso8601String().substring(0, 10);
+        if (choisis.length == 1) {
+          final c = choisis.first;
+          supaData.addAll({
+            'type': 'animal', 'type_vente': 'vente', 'animal_id': c['id'].toString(),
+            'prix': prixNum(_prixDe(c['id'].toString())), 'sexe': c['sexe'], 'couleur': c['couleur'], 'couleur_yeux': c['couleur_yeux'],
+            'date_naissance_animal': dn, 'num_identification': c['identification'],
+            'date_naissance': null, 'nombre_bebes': null, 'animaux_portee': null, 'prix_min_portee': null, 'prix_max_portee': null,
+            'extra_data': extra,
+          });
+        } else {
+          final prix = choisis.map((c) => prixNum(_prixDe(c['id'].toString()))).whereType<double>().toList();
+          supaData.addAll({
+            'type': 'portee', 'type_vente': 'vente', 'animal_id': null,
+            'date_naissance': dn, 'nombre_bebes': choisis.length,
+            'animaux_portee': [
+              for (final c in choisis)
+                {
+                  'animalId': c['id'].toString(), 'nom': c['nom'] ?? '', 'sexe': c['sexe'] ?? 'male', 'couleur': c['couleur'] ?? '',
+                  'couleur_yeux': c['couleur_yeux'] ?? '', 'prix': _prixDe(c['id'].toString()), 'statut': 'disponible', 'description': '',
+                  'photos': [if ((c['photo_url'] ?? '').toString().isNotEmpty) c['photo_url']], 'isLinked': true,
+                },
+            ],
+            'prix_min_portee': prix.isEmpty ? null : prix.reduce((a, b) => a < b ? a : b),
+            'prix_max_portee': prix.isEmpty ? null : prix.reduce((a, b) => a > b ? a : b),
+            'extra_data': extra,
+          });
+        }
+      }
+
       if (widget.annonceId != null && !_estBrouillon) {
         // Annonce publiée : photos / disponibilité gratuites, le reste payant
         // (4,99 €) ; espèce, race, sexe, parents verrouillés côté serveur.
@@ -1192,8 +1351,14 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
       }
       if (mounted) Navigator.pop(context);
     } catch (e) {
+      // Chiot réservé, cédé ou conservé entre la sélection et la publication (contrôle serveur).
+      final m = e.toString();
+      final texte = m.contains('ANIMAL_INDISPONIBLE')
+          ? '${m.replaceFirst(RegExp(r'^.*ANIMAL_INDISPONIBLE:\s*'), '').replaceFirst(RegExp(r',\s*code:.*$'), '')} Actualisez la sélection.'
+          : 'Erreur : $e';
+      if (_modePortee && m.contains('ANIMAL_INDISPONIBLE')) _chargerChiotsPortee();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erreur : $e', style: const TextStyle(fontFamily: 'Galey'))));
+          SnackBar(content: Text(texte, style: const TextStyle(fontFamily: 'Galey'))));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -1229,7 +1394,7 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
     final isRetraite = _typeVente == 'retraite';
     final chienChat  = _espece == 'chien' || _espece == 'chat';
     const gap = SizedBox(height: 12);
-    final etape1 = <Widget>[
+    final etape1 = _modePortee ? <Widget>[_sectionPorteeRecap(), gap, _sectionSelectionChiots()] : <Widget>[
       // Type, espèce et race : verrouillés une fois publiée (contrôle serveur).
       _lockable(_sectionType()), gap,
       _lockable(_sectionEspece()), gap,
@@ -1238,7 +1403,7 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
       if (_type == 'portee') ...[_sectionAnimauxPortee(), gap],
       _sectionDescription(),
     ];
-    final etape2 = <Widget>[
+    final etape2 = _modePortee ? <Widget>[_sectionInfosPortee(), gap, _sectionSante(), gap, _sectionPedigree()] : <Widget>[
       if (_espece == 'cheval') ...[_sectionIdentificationEquin(), gap],
       if (chienChat && _type != 'portee') ...[_sectionIdentificationAnimal(), gap],
       _sectionSante(), gap,
@@ -1246,7 +1411,13 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
       if (!isSaillie && !isRetraite) ...[_lockable(_sectionPere()), gap],
       _sectionPedigree(),
     ];
-    final etape3 = <Widget>[
+    final etape3 = _modePortee ? <Widget>[
+      _sectionPhotos(), gap,
+      _card('Titre', Icons.title, [_textField(_titreCtrl, 'Ex : Chiots disponibles')]), gap,
+      if (_publication && _offresBoost.isNotEmpty) ...[_sectionBoost(), gap],
+      _recap(), gap,
+      _apercuPortee(),
+    ] : <Widget>[
       _sectionPhotos(), gap,
       _sectionPublication(), gap,
       if (isSaillie) ...[_sectionSaillie(), gap],
@@ -1480,15 +1651,166 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
   }
 
   /// Récapitulatif avant publication.
+  // ── Portée : sélection des chiots (étape 1), informations et conditions
+  // (étape 2), aperçu (étape 3). Données d'élevage en lecture seule.
+  String _situationChiot(Map<String, dynamic> c) => presenceDe(c) != 'present' ? libellePresence(c)
+      : destinationDe(c) != 'vente' ? libelleDestination(c) : libelleCommercial(c);
+
+  Widget _ligneInfo(String k, String v) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(children: [
+          Expanded(child: Text(k, style: TextStyle(fontFamily: 'Galey', fontSize: 13, color: Colors.grey.shade600))),
+          Flexible(child: Text(v.isEmpty ? '—' : v, textAlign: TextAlign.right,
+              style: const TextStyle(fontFamily: 'Galey', fontSize: 13, fontWeight: FontWeight.w600, color: _dark))),
+        ]),
+      );
+
+  Widget _sectionPorteeRecap() {
+    final dn = _dateNaissance;
+    return _card(_mereNomCtrl.text.isNotEmpty ? 'Portée de ${_mereNomCtrl.text}' : 'Portée', Icons.pets_outlined, [
+      _ligneInfo('Espèce et race', [_espece, _raceCtrl.text].where((v) => v.isNotEmpty).join(' · ')),
+      _ligneInfo('Naissance', dn == null ? '' : DateFormat('dd/MM/yyyy').format(dn)),
+      _ligneInfo('Chiots nés', '${_chiotsPortee.length}'),
+      _ligneInfo('Mère', [_mereNomCtrl.text, _merePuceCtrl.text].where((v) => v.isNotEmpty).join(' · ')),
+      _ligneInfo('Père', [_pereNomCtrl.text, _perePuceCtrl.text].where((v) => v.isNotEmpty).join(' · ')),
+      const SizedBox(height: 6),
+      Text('Ces informations viennent des fiches de l\'élevage : pour les corriger, modifiez la fiche de la portée ou de l\'animal.',
+          style: TextStyle(fontFamily: 'Galey', fontSize: 11.5, color: Colors.grey.shade600)),
+      Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PorteeDashboardPage(porteeId: _porteeId!)))
+            .then((_) => _chargerChiotsPortee()),
+        icon: const Icon(Icons.edit_outlined, size: 16, color: _teal),
+        label: const Text('Modifier la portée', style: TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700, color: _teal)),
+      )),
+    ]);
+  }
+
+  Widget _sectionSelectionChiots() {
+    final dispo = _chiotsPortee.where((c) => commercialDe(c) == 'disponible').toList();
+    final tout = dispo.isNotEmpty && dispo.every((c) => _selection.contains(c['id'].toString()));
+    final n = _choisis.length;
+    return _card('Chiots proposés', Icons.checklist_outlined, [
+      Row(children: [
+        Expanded(child: Text('$n sélectionné${n > 1 ? 's' : ''} sur ${dispo.length} disponible${dispo.length > 1 ? 's' : ''}',
+            style: TextStyle(fontFamily: 'Galey', fontSize: 12.5, color: Colors.grey.shade700))),
+        if (dispo.isNotEmpty)
+          TextButton(
+            onPressed: () => setState(() => _selection = tout ? {} : dispo.map((c) => c['id'].toString()).toSet()),
+            child: Text(tout ? 'Tout désélectionner' : 'Sélectionner tous les chiots disponibles',
+                style: const TextStyle(fontFamily: 'Galey', fontSize: 12.5, fontWeight: FontWeight.w700, color: _teal)),
+          ),
+      ]),
+      if (_chiotsPortee.isEmpty)
+        const Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator(color: _teal)))
+      else
+        for (final c in _chiotsPortee)
+          () {
+            final id = c['id'].toString();
+            final ok = commercialDe(c) == 'disponible';
+            final coche = ok && _selection.contains(id);
+            final photo = (c['photo_url'] ?? '').toString();
+            final sexe = (c['sexe'] ?? '').toString();
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: InkWell(
+                onTap: ok ? () => setState(() => coche ? _selection.remove(id) : _selection.add(id)) : null,
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: ok ? (coche ? _teal.withValues(alpha: 0.06) : Colors.white) : Colors.grey.shade50,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: coche ? _teal : Colors.grey.shade300),
+                  ),
+                  child: Row(children: [
+                    Checkbox(value: coche, onChanged: ok ? (_) => setState(() => coche ? _selection.remove(id) : _selection.add(id)) : null,
+                        activeColor: _teal, visualDensity: VisualDensity.compact),
+                    ClipRRect(borderRadius: BorderRadius.circular(8), child: SizedBox(width: 42, height: 42,
+                        child: photo.isEmpty
+                            ? Container(color: Colors.grey.shade200, child: Icon(Icons.pets_outlined, size: 18, color: Colors.grey.shade500))
+                            : Opacity(opacity: ok ? 1 : 0.6, child: Image.network(photo, fit: BoxFit.cover)))),
+                    const SizedBox(width: 10),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text((c['nom'] ?? '').toString().isEmpty ? 'Sans nom' : c['nom'].toString(),
+                          style: TextStyle(fontFamily: 'Galey', fontSize: 14, fontWeight: FontWeight.w700, color: ok ? _dark : Colors.grey.shade600)),
+                      Text([sexe.startsWith('f') ? 'Femelle' : sexe.startsWith('m') ? 'Mâle' : '', (c['couleur'] ?? '').toString()]
+                          .where((v) => v.isNotEmpty).join(' · '),
+                          style: TextStyle(fontFamily: 'Galey', fontSize: 12, color: Colors.grey.shade600)),
+                    ])),
+                    Text(_situationChiot(c), style: TextStyle(fontFamily: 'Galey', fontSize: 12, fontWeight: FontWeight.w700,
+                        color: ok ? _green : Colors.grey.shade600)),
+                  ]),
+                ),
+              ),
+            );
+          }(),
+      Text('Réservés, cédés, décédés et chiots conservés par l\'élevage ne peuvent pas être proposés.'
+          '${n == 1 ? ' Un seul chiot : annonce individuelle.' : n > 1 ? ' $n chiots : annonce groupée.' : ''}',
+          style: TextStyle(fontFamily: 'Galey', fontSize: 11.5, color: Colors.grey.shade600)),
+    ]);
+  }
+
+  Widget _sectionInfosPortee() => _card('Informations et conditions', Icons.sell_outlined, [
+        _label('Description générale'),
+        _textField(_descCtrl, 'Caractère, socialisation, conditions d\'élevage…', maxLines: 4),
+        const SizedBox(height: 12),
+        _label('Prix commun (€)'),
+        _textField(_prixCommunCtrl, '1200', keyboardType: TextInputType.number),
+        if (_choisis.length > 1) ...[
+          const SizedBox(height: 8),
+          Text('Prix individuel (laisser vide pour le prix commun)',
+              style: TextStyle(fontFamily: 'Galey', fontSize: 11.5, color: Colors.grey.shade600)),
+          for (final c in _choisis)
+            Padding(padding: const EdgeInsets.only(top: 6), child: Row(children: [
+              Expanded(child: Text((c['nom'] ?? 'Sans nom').toString(), style: const TextStyle(fontFamily: 'Galey', fontSize: 13.5, color: _dark))),
+              SizedBox(width: 120, child: _textField(_prixCtrlChiot(c['id'].toString()),
+                  _prixCommunCtrl.text.isEmpty ? '—' : _prixCommunCtrl.text, keyboardType: TextInputType.number)),
+            ])),
+        ],
+        const SizedBox(height: 12),
+        _label('Conditions de vente (optionnel)'),
+        _textField(_conditionsVenteCtrl, 'Contrat de vente, certificat vétérinaire, garanties…', maxLines: 3),
+        const SizedBox(height: 12),
+        _label('Modalités de réservation (optionnel)'),
+        _textField(_modalitesCtrl, 'Acompte, contrat de réservation, visite…', maxLines: 3),
+      ]);
+
+  Widget _apercuPortee() => _card('Aperçu des chiots publiés', Icons.visibility_outlined, [
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final c in _choisis)
+            SizedBox(width: 140, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              ClipRRect(borderRadius: BorderRadius.circular(8), child: AspectRatio(aspectRatio: 4 / 3,
+                  child: (c['photo_url'] ?? '').toString().isEmpty
+                      ? Container(color: Colors.grey.shade200)
+                      : Image.network(c['photo_url'].toString(), fit: BoxFit.cover))),
+              const SizedBox(height: 4),
+              Text((c['nom'] ?? 'Sans nom').toString(), style: const TextStyle(fontFamily: 'Galey', fontSize: 13, fontWeight: FontWeight.w700, color: _dark)),
+              Text('Disponible${_prixDe(c['id'].toString()).isNotEmpty ? ' · ${_prixDe(c['id'].toString())} €' : ''}',
+                  style: TextStyle(fontFamily: 'Galey', fontSize: 11.5, color: Colors.grey.shade600)),
+            ])),
+        ]),
+        const SizedBox(height: 8),
+        Text('Les coordonnées des réservataires et les données internes de l\'élevage ne sont jamais publiées.',
+            style: TextStyle(fontFamily: 'Galey', fontSize: 11.5, color: Colors.grey.shade600)),
+      ]);
+
   Widget _recap() {
-    final prix = _typeVente == 'saillie'
+    final prix = _modePortee ? () {
+          final l = _choisis.map((c) => double.tryParse(_prixDe(c['id'].toString()))).whereType<double>().toList();
+          if (l.isEmpty) return '—';
+          final mn = l.reduce((a, b) => a < b ? a : b), mx = l.reduce((a, b) => a > b ? a : b);
+          return mn == mx ? '${mn.toStringAsFixed(0)} €' : '${mn.toStringAsFixed(0)} – ${mx.toStringAsFixed(0)} €';
+        }()
+        : _typeVente == 'saillie'
         ? (_sailliePrixCtrl.text.isNotEmpty ? '${_sailliePrixCtrl.text} €' : 'Gratuite')
         : _typeVente == 'don' ? 'Don'
         : _type == 'portee'
             ? ([_prixMinPorteeCtrl.text, _prixMaxPorteeCtrl.text].where((v) => v.isNotEmpty).join(' – ') + (_prixMinPorteeCtrl.text.isNotEmpty || _prixMaxPorteeCtrl.text.isNotEmpty ? ' €' : '—'))
             : (_prixCtrl.text.isNotEmpty ? '${_prixCtrl.text} €' : '—');
     final lignes = <(String, String)>[
-      ('Annonce', '${_libelleCession()} · ${_libelleObjet()}'),
+      ('Annonce', _modePortee
+          ? 'Vente · ${_choisis.length == 1 ? '${_choisis.first['nom'] ?? 'chiot'} (annonce individuelle)' : '${_choisis.length} chiots'}'
+          : '${_libelleCession()} · ${_libelleObjet()}'),
       ('Animal', [_espece == 'autre' ? _especeAutreCtrl.text : _espece, _raceCtrl.text].where((v) => v.isNotEmpty).join(' · ')),
       ('Identification', _espece == 'cheval' ? _numSIRECtrl.text : _type == 'portee' ? _merePuceCtrl.text : _numIdentCtrl.text),
       ('Prix', prix),
@@ -1515,7 +1837,7 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
   }
 
   String _libelleCession() => switch (_typeVente) {
-    'vente' => 'Vente', 'adoption' => 'Adoption', 'don' => 'Don', 'saillie' => 'Saillie', 'retraite' => 'Retraité',
+    'vente' => 'Vente', 'don' => 'Don', 'saillie' => 'Saillie', 'retraite' => 'Retraité',
     'location' => 'Location', 'demi_pension' => 'Demi-pension', 'pension_complete' => 'Pension complète', 'valorisation' => 'Valorisation',
     _ => _typeVente,
   };
@@ -1820,7 +2142,7 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
       default:
         if (const {'saillie', 'retraite'}.contains(_typeVente)) _typeVente = _cessionMemo;
         _type = o == 'portee' ? 'portee' : 'animal';
-        if (o == 'portee' && !const {'vente', 'adoption', 'don'}.contains(_typeVente)) { _typeVente = 'vente'; _cessionMemo = 'vente'; }
+        if (o == 'portee' && _typeVente != 'vente') { _typeVente = 'vente'; _cessionMemo = 'vente'; }
     }
   });
 
@@ -1852,13 +2174,13 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
     final objet = _objet;
     final equin = const {'location', 'demi_pension', 'pension_complete', 'valorisation'}.contains(_typeVente);
     return _card('Type d\'annonce', Icons.campaign_outlined, [
-      if (objet != 'saillie' && objet != 'retraite') ...[
+      // Éleveur : vente seulement pour une portée ; vente ou don pour un animal
+      // individuel ; ni l'un ni l'autre pour une saillie. Adoption : profil association.
+      if (objet == 'individuel') ...[
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: _optionCession('vente', 'Vente', 'Proposer à la vente', Icons.sell_outlined)),
           const SizedBox(width: 8),
-          Expanded(child: _optionCession('adoption', 'Adoption', 'Frais d\'adoption', Icons.favorite_border)),
-          const SizedBox(width: 8),
-          Expanded(child: _optionCession('don', 'Don', 'Céder gratuitement', Icons.card_giftcard_outlined)),
+          Expanded(child: _optionCession('don', 'Don', 'Cession gratuite', Icons.card_giftcard_outlined)),
         ]),
         if (_espece == 'cheval') ...[
           const SizedBox(height: 10),
@@ -1870,7 +2192,7 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
         const SizedBox(height: 14),
       ],
       _label('Objet de l\'annonce'),
-      _segmente(const [('individuel', 'Animal individuel'), ('portee', 'Portée complète'), ('saillie', 'Saillie'), ('retraite', 'Retraité d\'élevage')],
+      _segmente(const [('portee', 'Vente de chiots / portée'), ('individuel', 'Animal individuel'), ('retraite', 'Retraité d\'élevage'), ('saillie', 'Saillie')],
           objet, _choisirObjet, desactives: equin ? const {'portee', 'saillie', 'retraite'} : const {}),
       if (objet == 'saillie' || objet == 'retraite') ...[
         const SizedBox(height: 8),

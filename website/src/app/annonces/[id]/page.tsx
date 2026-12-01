@@ -55,6 +55,7 @@ interface Annonce {
   date_naissance_animal?: string;
   age_estime?: boolean;
   saillie_conditions?: string;
+  extra_data?: { conditions_vente?: string | null; modalites_reservation?: string | null } | null;
   saillie_genetique?: string;
   etalon_animal_id?: string;
   pere_animal_id?: string;
@@ -826,7 +827,8 @@ function AnnonceDetailPageInner() {
   }
 
   const photos = (annonce.photos ?? []) as string[];
-  const bebes = (annonce.animaux_portee ?? []) as Bebe[];
+  // Chiot conservé par l'élevage ou décédé (« non_disponible ») : retiré de l'annonce publique.
+  const bebes = ((annonce.animaux_portee ?? []) as Bebe[]).filter(b => b.statut !== 'non_disponible');
   const isPortee = annonce.type === 'portee';
   const isSaillie = annonce.type_vente === 'saillie';
   const isAsso = annonce.profil_source === 'association';
@@ -1147,6 +1149,15 @@ function AnnonceDetailPageInner() {
           )}
 
           {/* Conditions saillie */}
+          {/* Annonce créée depuis une portée : conditions saisies par l'éleveur (jamais de données internes). */}
+          {(annonce.extra_data?.conditions_vente || annonce.extra_data?.modalites_reservation) && (
+            <Bloc titre="Conditions de vente">
+              {annonce.extra_data?.conditions_vente && <p className="text-[15px] text-[#41525A] leading-relaxed whitespace-pre-wrap">{annonce.extra_data.conditions_vente}</p>}
+              {annonce.extra_data?.modalites_reservation && (
+                <p className="text-[15px] text-[#41525A] leading-relaxed whitespace-pre-wrap mt-2"><span className="font-semibold text-[#1F2A2E]">Réservation : </span>{annonce.extra_data.modalites_reservation}</p>
+              )}
+            </Bloc>
+          )}
           {isSaillie && annonce.saillie_conditions && (
             <Bloc titre="Conditions de saillie">
               <p className="text-[15px] text-[#41525A] leading-relaxed whitespace-pre-wrap">{annonce.saillie_conditions}</p>

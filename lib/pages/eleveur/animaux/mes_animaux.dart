@@ -2332,6 +2332,8 @@ void ouvrirAnnonceDepuisPortee(BuildContext context, List<Map<String, dynamic>> 
   }).toList();
 
   final initialData = <String, dynamic>{
+    // Parcours « portée » : chiots, statuts et sélection relus sur les fiches.
+    'portee_id':      first['portee_id'],
     'type':           'portee',
     'type_vente':     'vente',
     'espece':         espece,

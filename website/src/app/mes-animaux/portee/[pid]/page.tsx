@@ -750,7 +750,7 @@ function CarteChiot({ c, s, couleur, href }: { c: ChiotDetail; s: SuiviPoids; co
     {/* Coordonnées du client : futur propriétaire (réservé) ou propriétaire (cédé). */}
     {(c.statut === 'reserve' || c.statut === 'sorti') && (
       <div className="px-2 pb-2 -mt-1 flex justify-end">
-        <ContactAcquereurButton animal={c} variante="bouton" />
+        <ContactAcquereurButton animal={{ ...c, nom: c.nom ?? undefined }} variante="bouton" />
       </div>
     )}
     </div>

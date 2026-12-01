@@ -933,7 +933,8 @@ class _PorteeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final dateNaissance = data['dateNaissance'] as Timestamp?;
     final nombreBebes = (data['nombreBebes'] as num?)?.toInt() ?? 0;
-    final animaux = List<Map<String, dynamic>>.from(data['animauxPortee'] ?? []);
+    // Chiot conservé par l'élevage ou décédé (« non_disponible ») : retiré de l'annonce publique.
+    final animaux = List<Map<String, dynamic>>.from(data['animauxPortee'] ?? []).where((b) => b['statut'] != 'non_disponible').toList();
     final fmt = DateFormat('dd/MM/yyyy');
 
     String ageStr = '';

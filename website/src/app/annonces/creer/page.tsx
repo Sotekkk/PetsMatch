@@ -13,7 +13,7 @@ import { supabase } from '@/lib/supabase';
 import { uploadBlob, uploadRawFile } from '@/lib/upload-media';
 import ImageCropModal from '@/components/ImageCropModal';
 import { estReproducteurEligible } from '@/lib/reproducteurs';
-import { commercialDe, estAPlacer, presenceDe } from '@/lib/statut-animal';
+import { commercialDe, destinationDe, libelleCommercial, libelleDestination, libellePresence, presenceDe } from '@/lib/statut-animal';
 
 const PLAN_CONFIG: Record<string, { maxAnnonces: number; dureeDays: number; autoPublish: boolean }> = {
   free:    { maxAnnonces: 0, dureeDays: 30, autoPublish: false },
@@ -65,6 +65,13 @@ interface AnimalPortee {
   isLinked?: boolean;
 }
 
+/** Chiot de la portée (fiche animale) : seuls les disponibles sont publiables. */
+interface ChiotAnnonce {
+  id: string; nom: string | null; sexe: string | null; couleur: string | null; couleur_yeux: string | null;
+  photo_url: string | null; identification: string | null; statut: string | null; destination: string | null;
+  reproducteur: boolean | null; is_retraite: boolean | null; portee_id: string | null;
+}
+
 interface MyAnimal {
   id: string;
   nom: string | null;
@@ -100,7 +107,22 @@ function CreerAnnoncePageInner() {
 
   // ── Type
   const [type, setType] = useState<'compagnon' | 'portee' | 'saillie' | 'retraite'>('compagnon');
-  const [cession, setCession] = useState<'vente' | 'adoption' | 'don'>('vente');
+  // Annonce créée depuis une portée existante (?portee_id=) : vente de chiots
+  // déjà enregistrés. Type, portée, espèce, race, naissance et parents sont
+  // repris des fiches (lecture seule) ; l'annonce ne crée ni ne modifie aucun
+  // animal. Un chiot sélectionné = annonce individuelle, plusieurs = annonce groupée.
+  const [porteeVerrouillee, setPorteeVerrouillee] = useState<string | null>(searchParams.get('portee_id'));
+  const modePortee = !!porteeVerrouillee;
+  const [chiotsPortee, setChiotsPortee] = useState<ChiotAnnonce[]>([]);
+  const [selection, setSelection] = useState<string[]>([]);
+  const [prixCommun, setPrixCommun] = useState('');
+  const [prixParChiot, setPrixParChiot] = useState<Record<string, string>>({});
+  const [conditionsVente, setConditionsVente] = useState('');
+  const [modalitesReservation, setModalitesReservation] = useState('');
+  const [cession, setCession] = useState<'vente' | 'don'>('vente');
+  // Éleveur : vente seulement pour une portée ; ni vente ni don pour une saillie.
+  // (Adoption : profil association, page association/adoption.)
+  useEffect(() => { if ((type === 'portee' || type === 'saillie') && cession !== 'vente') setCession('vente'); }, [type, cession]);
   // Brouillon : annonce enregistrée (statut « brouillon ») reprise via ?brouillon=<id>
   const [brouillonId, setBrouillonId] = useState<string | null>(null);
   // Boost choisi juste avant la publication ('' = publier sans boost).
@@ -254,51 +276,51 @@ function CreerAnnoncePageInner() {
   }, [espece]);
 
   // ── Pré-remplissage depuis une portée existante (param ?portee_id=...)
+  // Toute la portée est chargée ; seuls les chiots disponibles (présents, non
+  // réservés, destinés à la vente — lib/statut-animal) sont sélectionnables.
+  const chiotsCharges = useRef(false);
   useEffect(() => {
-    const porteeId = searchParams.get('portee_id');
+    const porteeId = porteeVerrouillee;
     if (!porteeId || !user) return;
     (async () => {
       const { data: tous } = await supabase
         .from('animaux')
         .select('id, nom, sexe, espece, race, couleur, couleur_yeux, identification, date_naissance, photo_url, nom_pere, puce_pere, nom_mere, puce_mere, race_mere, pedigree_lof, statut, destination, reproducteur, is_retraite, portee_id')
         .eq('portee_id', porteeId)
-        .eq('uid_eleveur', user.uid);
-      // Petits à placer encore présents seulement (ni conservés, ni cédés, ni décédés).
-      const members = (tous ?? []).filter(m => estAPlacer(m) && presenceDe(m) === 'present');
-      if (members.length === 0) return;
-      const first = members[0];
+        .order('nom');
+      const membres = (tous ?? []) as (ChiotAnnonce & Record<string, unknown>)[];
+      setChiotsPortee(membres);
+      if (membres.length === 0) return;
+      const first = membres[0];
+      const disponibles = membres.filter(m => commercialDe(m) === 'disponible');
+      // Brouillon repris : sa sélection et ses champs sont déjà restaurés.
+      const reprise = chiotsCharges.current;
+      chiotsCharges.current = true;
+      if (reprise) return;
 
-      // Espèce / Race / Date
-      const especeDb: string = first.espece ?? 'chien';
+      // Espèce / Race / Date (lecture seule)
+      const especeDb: string = (first.espece as string) ?? 'chien';
       setEspece(DB_TO_ESPECE[especeDb] ?? 'Chien');
-      setRace(first.race ?? '');
-      setDateNaissance(first.date_naissance ? first.date_naissance.substring(0, 10) : '');
-      setNombreBebes(members.length);
+      setRace((first.race as string) ?? '');
+      setDateNaissance(first.date_naissance ? String(first.date_naissance).substring(0, 10) : '');
       setType('portee');
+      setCession('vente');
+      setSelection(disponibles.map(m => m.id));
+      // Photos déjà enregistrées des chiots proposées comme photos de l'annonce.
+      setPhotosExistantes(prev => prev.length ? prev : disponibles.map(m => m.photo_url).filter((u): u is string => !!u).slice(0, 5));
 
-      // Chiots — générer les IDs avant pour pré-charger les photos
-      const porteeAnimaux = members.map((m: Record<string, unknown>) => ({
-        id: crypto.randomUUID(),
-        animalId: m.id as string,
-        nom: (m.nom as string) ?? '',
-        sexe: ((m.sexe as string) ?? 'male') as 'male' | 'femelle',
-        couleur: (m.couleur as string) ?? '',
-        couleur_yeux: (m.couleur_yeux as string) ?? '',
-        prix: '',
-        statut: (commercialDe(m) === 'reserve' ? 'reserve' : 'disponible') as 'disponible' | 'reserve',
-        description: '',
-        photos: m.photo_url ? [m.photo_url as string] : [],
-        isLinked: true,
-      }));
-      setAnimauxPortee(porteeAnimaux);
-
-      // Pré-charger les photos existantes dans babyPhotos (pour l'affichage dans les cartes)
-      const initBabyPhotos: Record<string, { blobs: Blob[]; previews: string[] }> = {};
-      porteeAnimaux.forEach(baby => {
-        const url = (baby.photos as string[])[0];
-        if (url) initBabyPhotos[baby.id] = { blobs: [], previews: [url] };
-      });
-      if (Object.keys(initBabyPhotos).length > 0) setBabyPhotos(initBabyPhotos);
+      // Santé : reprise du carnet (vaccin, vermifuge, identification de tous les chiots proposés).
+      const ids = disponibles.map(m => m.id);
+      if (ids.length) {
+        const [{ data: vac }, { data: ver }] = await Promise.all([
+          supabase.from('vaccinations').select('animal_id').in('animal_id', ids),
+          supabase.from('vermifuges').select('animal_id').in('animal_id', ids),
+        ]);
+        const tousOnt = (rows: { animal_id: string }[] | null) => ids.every(i => (rows ?? []).some(r => r.animal_id === i));
+        setVaccines(tousOnt(vac as { animal_id: string }[] | null));
+        setVermifuge(tousOnt(ver as { animal_id: string }[] | null));
+        setIdentificationSante(disponibles.every(m => !!m.identification?.trim()));
+      }
 
       // Chercher père et mère dans les animaux de l'éleveur
       const nomPere = (first.nom_pere as string) ?? '';
@@ -353,8 +375,7 @@ function CreerAnnoncePageInner() {
         }
       }
     })();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams, user]);
+  }, [porteeVerrouillee, user]);
 
   // ── Durée de publication (selon l'abonnement)
   useEffect(() => {
@@ -375,6 +396,7 @@ function CreerAnnoncePageInner() {
     mereAnimalId, mereNom, merePuce, mereRace, mereCouleur, mereCouleurYeux, mereDescription, mereRegistre, merePhotoPreview: merePhotoPreview?.startsWith('blob:') ? null : merePhotoPreview,
     pereAnimalId, pereNom, perePuce, pereRace, pereCouleur, pereCouleurYeux, pereDescription, pereRegistre, perePhotoPreview: perePhotoPreview?.startsWith('blob:') ? null : perePhotoPreview,
     pereSource, pereEleveurReseau, photosExistantes, etape,
+    porteeVerrouillee, selection, prixCommun, prixParChiot, conditionsVente, modalitesReservation,
   };
   const cleBrouillon = user ? `pm_annonce_brouillon_${user.uid}` : null;
 
@@ -383,7 +405,7 @@ function CreerAnnoncePageInner() {
     const esp = g('espece', 'Chien');
     if (esp !== espece) raceRestauree.current = g('race', ''); else setRace(g('race', ''));
     setEspece(esp);
-    setType(g('type', 'compagnon')); setCession(g('cession', 'vente')); setTitre(g('titre', ''));
+    setType(g('type', 'compagnon')); setCession(g<string>('cession', 'vente') === 'don' ? 'don' : 'vente'); setTitre(g('titre', ''));
     setEspeceAutre(g('especeAutre', '')); setDescription(g('description', ''));
     setSexeAnimal(g('sexeAnimal', 'male')); setCouleurAnimal(g('couleurAnimal', '')); setCouleurYeuxAnimal(g('couleurYeuxAnimal', ''));
     setSterilise(g('sterilise', false)); setPrix(g('prix', ''));
@@ -410,6 +432,10 @@ function CreerAnnoncePageInner() {
     setPereSource(g('pereSource', 'mien')); setPereEleveurReseau(g('pereEleveurReseau', null));
     setPhotosExistantes(g('photosExistantes', []));
     setEtape(g('etape', 1));
+    const pv = g<string | null>('porteeVerrouillee', null);
+    if (pv) chiotsCharges.current = true;
+    setPorteeVerrouillee(pv); setSelection(g('selection', [])); setPrixCommun(g('prixCommun', ''));
+    setPrixParChiot(g('prixParChiot', {})); setConditionsVente(g('conditionsVente', '')); setModalitesReservation(g('modalitesReservation', ''));
   }
 
   // ── Reprise d'un brouillon enregistré (?brouillon=<id>)
@@ -446,6 +472,17 @@ function CreerAnnoncePageInner() {
         pereCouleur: a.pere_couleur, pereCouleurYeux: a.pere_couleur_yeux, pereDescription: a.pere_description, pereRegistre: a.pere_registre,
         perePhotoPreview: a.pere_photo_url, pereSource: 'mien',
         photosExistantes: (a.photos as string[] | null) ?? [],
+        // Annonce créée depuis une portée : parcours et sélection conservés.
+        ...((a.extra_data as Record<string, unknown> | null)?.portee_id ? (() => {
+          const x = a.extra_data as Record<string, unknown>;
+          const lies = bebes.map(bb => bb.animalId).filter((v): v is string => !!v);
+          return {
+            porteeVerrouillee: x.portee_id, selection: lies.length ? lies : a.animal_id ? [a.animal_id] : [],
+            prixParChiot: Object.fromEntries(bebes.filter(bb => bb.animalId && bb.prix).map(bb => [bb.animalId, String(bb.prix)])),
+            prixCommun: a.animal_id && a.prix != null ? String(a.prix) : '',
+            conditionsVente: x.conditions_vente ?? '', modalitesReservation: x.modalites_reservation ?? '',
+          };
+        })() : {}),
         // Retour d'un paiement de boost annulé : directement au choix final.
         etape: searchParams.get('paiement') === 'annule' ? 3 : 1,
       });
@@ -503,7 +540,12 @@ function CreerAnnoncePageInner() {
   const iCls = 'w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-[#0C5C6C] focus:ring-2 focus:ring-[#0C5C6C]/10 bg-white';
   const iSmCls = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#0C5C6C] focus:ring-2 focus:ring-[#0C5C6C]/10 bg-white';
   const sCls = 'border border-gray-200 rounded-lg p-4 space-y-3';
-  const ETAPES = ['Annonce et animal', 'Santé et origines', 'Publication'];
+  const ETAPES = modePortee
+    ? ['Chiots à publier', 'Informations et conditions', 'Aperçu et publication']
+    : ['Annonce et animal', 'Santé et origines', 'Publication'];
+  // Portée : chiots retenus, et leur prix (individuel, sinon prix commun).
+  const choisis = chiotsPortee.filter(c => selection.includes(c.id) && commercialDe(c) === 'disponible');
+  const prixDe = (id: string) => (prixParChiot[id] ?? '').trim() || prixCommun.trim();
 
   function thumbUrl(url: string) {
     // Add-on de transformation d'image Supabase non activé sur ce projet
@@ -859,6 +901,16 @@ function CreerAnnoncePageInner() {
   // ── Étapes : validation progressive (mêmes règles légales qu'à la publication)
   function erreurEtape(n: number): string | null {
     const chienChat = espece === 'Chien' || espece === 'Chat';
+    if (modePortee) {
+      // Données d'élevage : à corriger sur la fiche portée / la fiche du chiot, jamais ici.
+      if (n === 1 && choisis.length === 0) return 'Sélectionnez au moins un chiot disponible.';
+      if (n === 1 && chienChat && !dateNaissance) return 'Date de naissance de la portée manquante : complétez-la sur la fiche de la portée.';
+      if (n === 2 && chienChat && choisis.length === 1 && !choisis[0].identification?.trim())
+        return `Identification de ${choisis[0].nom || 'ce chiot'} manquante : renseignez sa puce sur sa fiche — art. L212-10 Code rural.`;
+      if (n === 2 && chienChat && choisis.length > 1 && !merePuce.trim())
+        return 'Identification de la mère manquante : renseignez sa puce sur sa fiche — art. L214-8 Code rural.';
+      return null;
+    }
     if (n === 1) {
       if (espece === 'Autre' && !especeAutre.trim()) return 'Précisez l’espèce.';
       if (chienChat && type === 'portee' && !dateNaissance) return 'Obligatoire : date de naissance de la portée.';
@@ -929,7 +981,7 @@ function CreerAnnoncePageInner() {
       }
 
       // ANTI02 : limite portées actives (plan-aware)
-      if (!brouillon && type === 'portee') {
+      if (!brouillon && type === 'portee' && (!modePortee || choisis.length > 1)) {
         const maxPortees = planCode === 'premium' ? -1 : planCode === 'pro' ? 5 : 2;
         if (maxPortees !== -1) {
           const { count } = await supabase
@@ -946,12 +998,18 @@ function CreerAnnoncePageInner() {
         }
       }
 
+      // ── Portée : sélection et identification (lues sur les fiches) ────────
+      if (modePortee && !brouillon) {
+        const err = erreurEtape(1) ?? erreurEtape(2);
+        if (err) { setError(err); setSaving(false); return; }
+      }
+
       // ── Champs légaux obligatoires (Code rural français) ──────────────────
       if (!brouillon && croppedBlobs.length + photosExistantes.length === 0) {
         setError('Au moins une photo est obligatoire pour publier une annonce.');
         setSaving(false); return;
       }
-      if (!brouillon && (espece === 'Chien' || espece === 'Chat') && type === 'portee') {
+      if (!brouillon && !modePortee && (espece === 'Chien' || espece === 'Chat') && type === 'portee') {
         if (!merePuce.trim()) {
           setError('Obligatoire : numéro d\'identification (puce ICAD ou tatouage) de la mère — art. L214-8 Code rural.');
           setSaving(false); return;
@@ -1107,11 +1165,44 @@ function CreerAnnoncePageInner() {
         num_sire: espece === 'Cheval' ? numSIRE || null : null,
         num_passeport_equin: espece === 'Cheval' ? numPasseportEquin || null : null,
       };
+      // Portée : l'annonce référence les fiches (animalId / animal_id), sans les copier ni les modifier.
+      if (modePortee) {
+        const prixNum = (v: string) => (v ? Number(v.replace(',', '.')) : null);
+        const extra = { portee_id: porteeVerrouillee, conditions_vente: conditionsVente.trim() || null, modalites_reservation: modalitesReservation.trim() || null };
+        if (choisis.length === 1) {
+          const c = choisis[0];
+          Object.assign(payload, {
+            type: 'animal', type_vente: 'vente', animal_id: c.id,
+            prix: prixNum(prixDe(c.id)), sexe: c.sexe ?? null, couleur: c.couleur || null, couleur_yeux: c.couleur_yeux || null,
+            date_naissance_animal: dateNaissance || null, num_identification: c.identification || null,
+            date_naissance: null, nombre_bebes: null, animaux_portee: null, prix_min_portee: null, prix_max_portee: null,
+            extra_data: extra,
+          });
+        } else {
+          const prixListe = choisis.map(c => prixNum(prixDe(c.id))).filter((v): v is number => v != null);
+          Object.assign(payload, {
+            type: 'portee', type_vente: 'vente', animal_id: null,
+            date_naissance: dateNaissance || null,
+            nombre_bebes: choisis.length,
+            animaux_portee: choisis.map(c => ({
+              animalId: c.id, nom: c.nom ?? '', sexe: c.sexe ?? 'male', couleur: c.couleur ?? '', couleur_yeux: c.couleur_yeux ?? '',
+              prix: prixDe(c.id), statut: 'disponible', description: '', photos: c.photo_url ? [c.photo_url] : [], isLinked: true,
+            })),
+            prix_min_portee: prixListe.length ? Math.min(...prixListe) : null,
+            prix_max_portee: prixListe.length ? Math.max(...prixListe) : null,
+            extra_data: extra,
+          });
+        }
+      }
       const idAnnonce = brouillonId ?? genId();
       const { error: insertError } = brouillonId
         ? await supabase.from('annonces').update(payload).eq('id', brouillonId)
         : await supabase.from('annonces').insert({ id: idAnnonce, ...payload });
-      if (insertError) throw new Error(insertError.message);
+      if (insertError) {
+        // Chiot réservé, cédé ou conservé entre la sélection et la publication (contrôle serveur).
+        if (insertError.message.includes('ANIMAL_INDISPONIBLE')) throw new Error(insertError.message.replace(/^.*ANIMAL_INDISPONIBLE:\s*/, '') + ' Actualisez la sélection.');
+        throw new Error(insertError.message);
+      }
       // Retour arrière depuis le paiement : on retravaille la même annonce (pas de doublon).
       if (!brouillonId) {
         setBrouillonId(idAnnonce);
@@ -1232,6 +1323,125 @@ function CreerAnnoncePageInner() {
     );
   }
 
+  // ── Portée : sélection des chiots (étape 1) et conditions de vente (étape 2).
+  // Données d'élevage en lecture seule : elles se corrigent sur les fiches.
+  const nesPortee = chiotsPortee.length;
+  const disponiblesPortee = chiotsPortee.filter(c => commercialDe(c) === 'disponible');
+  const toutSelectionne = disponiblesPortee.length > 0 && disponiblesPortee.every(c => selection.includes(c.id));
+  const situationChiot = (c: ChiotAnnonce) => presenceDe(c) !== 'present' ? libellePresence(c)
+    : destinationDe(c) !== 'vente' ? libelleDestination(c) : libelleCommercial(c);
+  const lienPortee = porteeVerrouillee ? `/mes-animaux/portee/${encodeURIComponent(porteeVerrouillee)}` : '#';
+  const blocSelectionPortee = (
+    <>
+      <div className="border border-gray-200 rounded-lg p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-[#1F2A2E]">{mereNom ? `Portée de ${mereNom}` : 'Portée'}</p>
+            <p className="text-xs text-gray-500 mt-0.5">
+              {[espece === 'Autre' ? especeAutre : espece, race, dateNaissance ? `nés le ${new Date(dateNaissance).toLocaleDateString('fr-FR')}` : null, `${nesPortee} chiot${nesPortee > 1 ? 's' : ''} nés`].filter(Boolean).join(' · ')}
+            </p>
+          </div>
+          <a href={lienPortee} target="_blank" rel="noreferrer" className="text-xs font-semibold text-[#0C5C6C] hover:underline shrink-0">Modifier la portée</a>
+        </div>
+        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 mt-3 text-sm">
+          <div className="flex justify-between gap-2 border-b border-gray-100 py-1"><dt className="text-gray-500">Mère</dt><dd className="font-medium text-right truncate">{mereNom || '—'}{merePuce ? ` · ${merePuce}` : ''}</dd></div>
+          <div className="flex justify-between gap-2 border-b border-gray-100 py-1"><dt className="text-gray-500">Père</dt><dd className="font-medium text-right truncate">{pereNom || '—'}{perePuce ? ` · ${perePuce}` : ''}</dd></div>
+        </dl>
+        <p className="text-[11px] text-gray-500 mt-2">Ces informations viennent des fiches de l’élevage : pour les corriger, modifiez la fiche de la portée ou de l’animal.</p>
+      </div>
+
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <p className="text-sm font-semibold text-gray-700">
+            Chiots proposés <span className="font-normal text-gray-500">· {choisis.length} sélectionné{choisis.length > 1 ? 's' : ''} sur {disponiblesPortee.length} disponible{disponiblesPortee.length > 1 ? 's' : ''}</span>
+          </p>
+          {disponiblesPortee.length > 0 && (
+            <button type="button" onClick={() => setSelection(toutSelectionne ? [] : disponiblesPortee.map(c => c.id))}
+              className="text-xs font-semibold text-[#0C5C6C] hover:underline">
+              {toutSelectionne ? 'Tout désélectionner' : 'Sélectionner tous les chiots disponibles'}
+            </button>
+          )}
+        </div>
+        {chiotsPortee.length === 0 ? (
+          <p className="text-sm text-gray-500 border border-dashed border-gray-200 rounded-lg p-4 text-center">Chargement de la portée…</p>
+        ) : (
+          <ul className="space-y-2">
+            {chiotsPortee.map(c => {
+              const dispo = commercialDe(c) === 'disponible';
+              const coche = dispo && selection.includes(c.id);
+              return (
+                <li key={c.id}>
+                  <label className={`flex items-center gap-3 p-2.5 rounded-lg border ${dispo ? 'cursor-pointer' : 'cursor-not-allowed bg-gray-50'} ${coche ? 'border-[#0C5C6C] bg-[#E8F4F6]/50' : 'border-gray-200'}`}>
+                    <input type="checkbox" checked={coche} disabled={!dispo} className="w-4 h-4 accent-[#0C5C6C]"
+                      onChange={() => setSelection(prev => prev.includes(c.id) ? prev.filter(x => x !== c.id) : [...prev, c.id])}
+                      aria-label={`Proposer ${c.nom || 'ce chiot'}`} />
+                    <span className={`w-11 h-11 rounded-lg overflow-hidden bg-gray-100 flex-shrink-0 ${dispo ? '' : 'opacity-60'}`}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      {c.photo_url && <img src={thumbUrl(c.photo_url)} alt="" className="w-full h-full object-cover" />}
+                    </span>
+                    <span className={`flex-1 min-w-0 ${dispo ? '' : 'text-gray-500'}`}>
+                      <span className="block text-sm font-semibold truncate">{c.nom || 'Sans nom'}</span>
+                      <span className="block text-xs text-gray-500 truncate">
+                        {[(c.sexe ?? '').startsWith('f') ? 'Femelle' : (c.sexe ?? '').startsWith('m') ? 'Mâle' : null, c.couleur].filter(Boolean).join(' · ') || '—'}
+                      </span>
+                    </span>
+                    <span className={`text-xs font-semibold ${dispo ? 'text-[#3F7A2E]' : 'text-gray-500'}`}>{situationChiot(c)}</span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <p className="text-xs text-gray-500 mt-2">
+          Réservés, cédés, décédés et chiots conservés par l’élevage ne peuvent pas être proposés.
+          {choisis.length === 1 ? ' Un seul chiot : annonce individuelle.' : choisis.length > 1 ? ` ${choisis.length} chiots : annonce groupée.` : ''}
+        </p>
+      </div>
+    </>
+  );
+
+  const blocInfosPortee = (
+    <>
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">Description générale</label>
+        <textarea value={description} onChange={e => setDescription(e.target.value)} rows={4}
+          placeholder="Caractère, socialisation, conditions d’élevage…" className={`${iCls} resize-none`} />
+      </div>
+      <div className={sCls}>
+        <p className="text-sm font-semibold text-gray-700">Prix</p>
+        <div>
+          <label className="block text-xs font-medium text-gray-600 mb-1">Prix commun (€)</label>
+          <input type="number" min="0" value={prixCommun} onChange={e => setPrixCommun(e.target.value)} placeholder="1200" className={iSmCls} />
+        </div>
+        {choisis.length > 1 && (
+          <div className="space-y-1.5">
+            <p className="text-xs text-gray-500">Prix individuel (laisser vide pour le prix commun)</p>
+            {choisis.map(c => (
+              <div key={c.id} className="flex items-center gap-3">
+                <span className="flex-1 text-sm text-[#1F2A2E] truncate">{c.nom || 'Sans nom'}</span>
+                <input type="number" min="0" value={prixParChiot[c.id] ?? ''} placeholder={prixCommun || '—'} aria-label={`Prix de ${c.nom || 'ce chiot'}`}
+                  onChange={e => setPrixParChiot(p => ({ ...p, [c.id]: e.target.value }))} className={`${iSmCls} w-32`} />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className={sCls}>
+        <p className="text-sm font-semibold text-gray-700">Conditions</p>
+        <div>
+          <label className="block text-xs font-medium text-gray-600 mb-1">Conditions de vente <span className="text-gray-400 font-normal">(optionnel)</span></label>
+          <textarea value={conditionsVente} onChange={e => setConditionsVente(e.target.value)} rows={3}
+            placeholder="Contrat de vente, certificat vétérinaire, garanties…" className={`${iSmCls} resize-none`} />
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-gray-600 mb-1">Modalités de réservation <span className="text-gray-400 font-normal">(optionnel)</span></label>
+          <textarea value={modalitesReservation} onChange={e => setModalitesReservation(e.target.value)} rows={3}
+            placeholder="Acompte, contrat de réservation, visite…" className={`${iSmCls} resize-none`} />
+        </div>
+      </div>
+    </>
+  );
+
   return (
     <div className="max-w-2xl mx-auto px-4 py-10">
       <div className="flex items-end justify-between gap-3 flex-wrap mb-6">
@@ -1282,38 +1492,15 @@ function CreerAnnoncePageInner() {
 
           <div hidden={etape !== 1} className="space-y-5">
             <div>
-              <h2 className="text-base font-bold text-[#1F2A2E]">Annonce et animal</h2>
-              <p className="text-sm text-gray-500">Type d’annonce et identité de l’animal.</p>
+              <h2 className="text-base font-bold text-[#1F2A2E]">{modePortee ? 'Chiots à publier' : 'Annonce et animal'}</h2>
+              <p className="text-sm text-gray-500">{modePortee ? 'Informations de la portée (lecture seule) et chiots proposés à la vente.' : 'Type d’annonce et identité de l’animal.'}</p>
             </div>
-          {/* ── Type de cession ── */}
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">Type d&apos;annonce</label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {([
-                ['vente', 'Vente', 'Proposer un animal à la vente', 'M9.6 3H4.5A1.5 1.5 0 003 4.5v5.1c0 .4.16.78.44 1.06l9.26 9.26a1.5 1.5 0 002.12 0l5.12-5.12a1.5 1.5 0 000-2.12L10.66 3.44A1.5 1.5 0 009.6 3zM7.5 7.5h.01'],
-                ['adoption', 'Adoption', 'Frais d’adoption et conditions', 'M21 8.25c0-2.49-2.1-4.5-4.69-4.5-1.94 0-3.6 1.13-4.31 2.73-.71-1.6-2.37-2.73-4.31-2.73C5.1 3.75 3 5.76 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12z'],
-                ['don', 'Don', 'Céder gratuitement', 'M20.25 11.25v8.25a1.5 1.5 0 01-1.5 1.5H5.25a1.5 1.5 0 01-1.5-1.5v-8.25M12 4.88A2.63 2.63 0 109.38 7.5H12m0-2.62V7.5m0-2.62a2.63 2.63 0 112.63 2.62H12M3.38 11.25h17.25c.62 0 1.12-.5 1.12-1.12v-1.5c0-.63-.5-1.13-1.12-1.13H3.38c-.63 0-1.13.5-1.13 1.13v1.5c0 .62.5 1.12 1.13 1.12zM12 7.5v13.5'],
-              ] as const).map(([v, l, d, path]) => {
-                const actif = cession === v && type !== 'saillie';
-                return (
-                  <button key={v} type="button" disabled={type === 'saillie'} onClick={() => setCession(v)} aria-pressed={actif}
-                    className={`flex items-start gap-3 text-left p-3 rounded-lg border transition-colors ${
-                      actif ? 'border-[#0C5C6C] ring-1 ring-[#0C5C6C] bg-[#E8F4F6]/60' : 'border-gray-200 hover:border-gray-300'
-                    } ${type === 'saillie' ? 'opacity-40 cursor-not-allowed' : ''}`}>
-                    <svg className={`w-5 h-5 flex-shrink-0 mt-0.5 ${actif ? 'text-[#0C5C6C]' : 'text-gray-500'}`} fill="none" stroke="currentColor" strokeWidth={1.5} viewBox="0 0 24 24" aria-hidden><path strokeLinecap="round" strokeLinejoin="round" d={path} /></svg>
-                    <span><span className="block text-sm font-semibold text-[#1F2A2E]">{l}</span><span className="block text-xs text-gray-500">{d}</span></span>
-                  </button>
-                );
-              })}
-            </div>
-            {type === 'saillie' && <p className="text-xs text-gray-500 mt-1.5">Une saillie n’est ni une vente, ni une adoption : son prix se règle à l’étape Publication.</p>}
-          </div>
-
-          {/* ── Type d'annonce ── */}
+          {modePortee ? blocSelectionPortee : (<>
+          {/* ── Objet de l'annonce ── */}
           <div>
             <label className="block text-sm font-semibold text-gray-700 mb-2">Objet de l&apos;annonce</label>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {([['compagnon', 'Animal individuel'], ['portee', 'Portée complète'], ['saillie', 'Saillie'], ['retraite', 'Retraité d\'élevage']] as [string, string][]).map(([v, l]) => (
+              {([['portee', 'Vente de chiots / portée'], ['compagnon', 'Animal individuel'], ['retraite', 'Retraité d\'élevage'], ['saillie', 'Saillie']] as [string, string][]).map(([v, l]) => (
                 <button key={v} type="button" onClick={() => setType(v as typeof type)}
                   className={`py-2.5 rounded-lg text-sm font-medium border transition-colors ${
                     type === v ? 'border-[#0C5C6C] bg-[#E8F4F6] text-[#0C5C6C]' : 'border-gray-200 text-gray-600 hover:border-gray-300'
@@ -1322,6 +1509,33 @@ function CreerAnnoncePageInner() {
                 </button>
               ))}
             </div>
+          </div>
+          {/* ── Vente ou don : animal individuel et retraité seulement (adoption : profil association) ── */}
+          {(type === 'compagnon' || type === 'retraite') && (
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-2">Cession</label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {([
+                ['vente', 'Vente', 'Proposer l’animal à la vente', 'M9.6 3H4.5A1.5 1.5 0 003 4.5v5.1c0 .4.16.78.44 1.06l9.26 9.26a1.5 1.5 0 002.12 0l5.12-5.12a1.5 1.5 0 000-2.12L10.66 3.44A1.5 1.5 0 009.6 3zM7.5 7.5h.01'],
+                ['don', 'Don', 'Cession gratuite', 'M20.25 11.25v8.25a1.5 1.5 0 01-1.5 1.5H5.25a1.5 1.5 0 01-1.5-1.5v-8.25M12 4.88A2.63 2.63 0 109.38 7.5H12m0-2.62V7.5m0-2.62a2.63 2.63 0 112.63 2.62H12M3.38 11.25h17.25c.62 0 1.12-.5 1.12-1.12v-1.5c0-.63-.5-1.13-1.12-1.13H3.38c-.63 0-1.13.5-1.13 1.13v1.5c0 .62.5 1.12 1.13 1.12zM12 7.5v13.5'],
+              ] as const).map(([v, l, d, path]) => {
+                const actif = cession === v;
+                return (
+                  <button key={v} type="button" onClick={() => setCession(v)} aria-pressed={actif}
+                    className={`flex items-start gap-3 text-left p-3 rounded-lg border transition-colors ${
+                      actif ? 'border-[#0C5C6C] ring-1 ring-[#0C5C6C] bg-[#E8F4F6]/60' : 'border-gray-200 hover:border-gray-300'
+                    }`}>
+                    <svg className={`w-5 h-5 flex-shrink-0 mt-0.5 ${actif ? 'text-[#0C5C6C]' : 'text-gray-500'}`} fill="none" stroke="currentColor" strokeWidth={1.5} viewBox="0 0 24 24" aria-hidden><path strokeLinecap="round" strokeLinejoin="round" d={path} /></svg>
+                    <span><span className="block text-sm font-semibold text-[#1F2A2E]">{l}</span><span className="block text-xs text-gray-500">{d}</span></span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          )}
+          {type === 'saillie' && <p className="text-xs text-gray-500 -mt-2">Prestation de reproduction : ni vente, ni don. Le tarif se règle à l’étape Publication.</p>}
+
+          <div>
             {/* Saillie : picker étalon AVANT espèce pour auto-remplissage */}
             {type === 'saillie' && (
               <div className="mt-3 relative">
@@ -1460,13 +1674,15 @@ function CreerAnnoncePageInner() {
             <textarea value={description} onChange={e => setDescription(e.target.value)} rows={4}
               placeholder="Décrivez votre annonce…" className={`${iCls} resize-none`} />
           </div>
+          </>)}
 
           </div>
           <div hidden={etape !== 2} className="space-y-5">
             <div>
-              <h2 className="text-base font-bold text-[#1F2A2E]">Santé et origines</h2>
-              <p className="text-sm text-gray-500">Identification, santé, mère et père.</p>
+              <h2 className="text-base font-bold text-[#1F2A2E]">{modePortee ? 'Informations et conditions' : 'Santé et origines'}</h2>
+              <p className="text-sm text-gray-500">{modePortee ? 'Description, prix, conditions de vente et santé (reprise du carnet des chiots).' : 'Identification, santé, mère et père.'}</p>
             </div>
+          {modePortee && blocInfosPortee}
           {/* ── Identification légale équidé ── */}
           {espece === 'Cheval' && (
             <div className="border border-gray-200 rounded-lg p-4 space-y-3">
@@ -1557,7 +1773,7 @@ function CreerAnnoncePageInner() {
           </div>
 
           {/* ── Mère ── */}
-          {type !== 'saillie' && type !== 'retraite' && (
+          {!modePortee && type !== 'saillie' && type !== 'retraite' && (
             <div className={sCls}>
               <div className="flex items-center justify-between">
                 <p className="text-sm font-semibold text-gray-700">
@@ -1615,7 +1831,7 @@ function CreerAnnoncePageInner() {
           )}
 
           {/* ── Père / Étalon — masqué pour retraité ── */}
-          {type !== 'retraite' && <div className={sCls}>
+          {!modePortee && type !== 'retraite' && <div className={sCls}>
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <p className="text-sm font-semibold text-gray-700">
                 {type === 'saillie' ? 'Étalon / Reproducteur' : 'Père'} <span className="text-gray-400 font-normal">(optionnel)</span>
@@ -1743,8 +1959,8 @@ function CreerAnnoncePageInner() {
           </div>
           <div hidden={etape !== 3} className="space-y-5">
             <div>
-              <h2 className="text-base font-bold text-[#1F2A2E]">Publication</h2>
-              <p className="text-sm text-gray-500">Photos, prix et conditions.</p>
+              <h2 className="text-base font-bold text-[#1F2A2E]">{modePortee ? 'Aperçu et publication' : 'Publication'}</h2>
+              <p className="text-sm text-gray-500">{modePortee ? 'Photos, titre, vérification et publication.' : 'Photos, prix et conditions.'}</p>
             </div>
           {/* ── Photos annonce ── */}
           <div>
@@ -1795,26 +2011,26 @@ function CreerAnnoncePageInner() {
               className={iCls} />
           </div>
 
-          {(type === 'compagnon' || type === 'retraite') && (
+          {!modePortee && (type === 'compagnon' || type === 'retraite') && (
             <>
               {cession !== 'don' ? (
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">{cession === 'adoption' ? 'Frais d’adoption (€)' : 'Prix (€)'}</label>
-                  <input type="number" min="0" value={prix} onChange={e => setPrix(e.target.value)} placeholder={cession === 'adoption' ? '250' : '800'} className={iCls} />
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Prix (€)</label>
+                  <input type="number" min="0" value={prix} onChange={e => setPrix(e.target.value)} placeholder="800" className={iCls} />
                 </div>
               ) : (
                 <p className="text-sm text-gray-600 border border-gray-200 rounded-lg px-3 py-2.5">Don : aucun prix n’est demandé.</p>
               )}
             </>
           )}
-          {type === 'portee' && cession !== 'don' && (
+          {!modePortee && type === 'portee' && cession !== 'don' && (
               <div className="flex gap-3">
                 <div className="flex-1">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">{cession === 'adoption' ? 'Frais min / bébé (€)' : 'Prix min / bébé (€)'}</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Prix min / bébé (€)</label>
                   <input type="number" min="0" value={prixMin} onChange={e => setPrixMin(e.target.value)} placeholder="500" className={iCls} />
                 </div>
                 <div className="flex-1">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">{cession === 'adoption' ? 'Frais max / bébé (€)' : 'Prix max / bébé (€)'}</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Prix max / bébé (€)</label>
                   <input type="number" min="0" value={prixMax} onChange={e => setPrixMax(e.target.value)} placeholder="1200" className={iCls} />
                 </div>
               </div>
@@ -1948,10 +2164,10 @@ function CreerAnnoncePageInner() {
             <p className="text-sm font-semibold text-[#1F2A2E] mb-2">Récapitulatif</p>
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-sm">
               {[
-                ['Annonce', type === 'saillie' ? 'Saillie' : `${cession === 'vente' ? 'Vente' : 'Adoption / don'} · ${type === 'portee' ? 'Portée complète' : type === 'retraite' ? 'Retraité d’élevage' : 'Animal individuel'}`],
+                ['Annonce', modePortee ? `Vente · ${choisis.length === 1 ? `${choisis[0].nom || 'chiot'} (annonce individuelle)` : `${choisis.length} chiots`}` : type === 'saillie' ? 'Saillie' : `${cession === 'vente' ? 'Vente' : 'Don'} · ${type === 'portee' ? 'Portée' : type === 'retraite' ? 'Retraité d’élevage' : 'Animal individuel'}`],
                 ['Animal', [espece === 'Autre' ? especeAutre : espece, race].filter(Boolean).join(' · ') || '—'],
-                ['Identification', espece === 'Cheval' ? (numSIRE || '—') : type === 'portee' ? (merePuce ? `Mère : ${merePuce}` : '—') : (numIdentification || '—')],
-                ['Prix', type === 'saillie' ? (sailliePrix ? `${sailliePrix} €` : 'Gratuite') : cession === 'don' ? 'Don' : type === 'portee' ? ([prixMin, prixMax].filter(Boolean).join(' – ') || '—') + (prixMin || prixMax ? ' €' : '') : (prix ? `${prix} €` : '—')],
+                ['Identification', modePortee ? (choisis.length === 1 ? (choisis[0].identification || '—') : (merePuce ? `Mère : ${merePuce}` : '—')) : espece === 'Cheval' ? (numSIRE || '—') : type === 'portee' ? (merePuce ? `Mère : ${merePuce}` : '—') : (numIdentification || '—')],
+                ['Prix', modePortee ? (() => { const l = choisis.map(c => Number(prixDe(c.id))).filter(v => v > 0); return l.length ? (Math.min(...l) === Math.max(...l) ? `${l[0]} €` : `${Math.min(...l)} – ${Math.max(...l)} €`) : '—'; })() : type === 'saillie' ? (sailliePrix ? `${sailliePrix} €` : 'Gratuite') : cession === 'don' ? 'Don' : type === 'portee' ? ([prixMin, prixMax].filter(Boolean).join(' – ') || '—') + (prixMin || prixMax ? ' €' : '') : (prix ? `${prix} €` : '—')],
                 ['Photos', `${photosExistantes.length + previews.length} / 5`],
                 ['Durée de publication', `${(PLAN_CONFIG[planCode] ?? PLAN_CONFIG.free).dureeDays} jours (selon votre abonnement)`],
                 ['Mise en avant', choixBoost ? (() => { const o = offresBoost.find(x => x.code === choixBoost); return o ? `${o.label} · ${dureeOffre(o.duree_heures)} · ${prixOffre(o.prix)}` : '—'; })() : 'Sans boost'],
@@ -1961,6 +2177,24 @@ function CreerAnnoncePageInner() {
                 </div>
               ))}
             </dl>
+            {modePortee && choisis.length > 0 && (
+              <div className="mt-3">
+                <p className="text-xs font-semibold text-gray-500 mb-1.5">Aperçu des chiots publiés</p>
+                <ul className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {choisis.map(c => (
+                    <li key={c.id} className="border border-gray-200 rounded-lg overflow-hidden">
+                      <div className="aspect-[4/3] bg-gray-100">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        {c.photo_url && <img src={thumbUrl(c.photo_url)} alt="" className="w-full h-full object-cover" />}
+                      </div>
+                      <p className="px-2 pt-1 text-sm font-semibold truncate">{c.nom || 'Sans nom'}</p>
+                      <p className="px-2 pb-1.5 text-xs text-gray-500">Disponible{prixDe(c.id) ? ` · ${prixDe(c.id)} €` : ''}</p>
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-[11px] text-gray-500 mt-2">Les coordonnées des réservataires et les données internes de l’élevage ne sont jamais publiées.</p>
+              </div>
+            )}
           </div>
           </div>
           {error && <p className="text-red-500 text-sm">{error}</p>}

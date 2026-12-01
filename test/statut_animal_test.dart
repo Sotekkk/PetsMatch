@@ -95,4 +95,22 @@ void main() {
     expect(situationChiot({...chiot('Plume', 'femelle', statut: 'sorti'), 'date_sortie': '2026-11-20'}).$1, 'Cédée le 20/11/2026');
     expect(situationChiot(chiot('Lune', 'femelle', statut: 'decede')).$2, TonSituation.decede);
   });
+
+  test('annonce depuis une portée de 6 : seuls les 3 disponibles sont proposables', () {
+    final portee6 = [
+      chiot('A', 'male', destination: 'vente'),
+      chiot('B', 'femelle', destination: 'vente'),
+      chiot('C', 'male', destination: 'vente'),
+      chiot('D', 'femelle', statut: 'reserve', destination: 'vente'),
+      chiot('E', 'male', statut: 'reserve', destination: 'vente'),
+      chiot('Bulle', 'femelle', destination: 'futur_reproducteur', repro: true),
+    ];
+    final proposables = portee6.where((c) => commercialDe(c) == 'disponible').map((c) => c['nom']).toList();
+    expect(proposables, ['A', 'B', 'C']);
+    // Le conservé n'est ni réservé, ni cédé, ni retraité : il reste présent, hors vente.
+    final bulle = portee6.last;
+    expect(commercialDe(bulle), 'non_commercialisable');
+    expect(presenceDe(bulle), 'present');
+    expect(libelleDestination(bulle), isNot(contains('Retrait')));
+  });
 }

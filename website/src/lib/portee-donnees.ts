@@ -104,7 +104,9 @@ export async function chargerPortee(pid: string): Promise<DonneesPortee | null> 
   // anciens champs, lib/statut-animal) plutôt que « portée introuvable ».
   const colonneAbsente = !!errChiots && /destination|does not exist|42703/i.test(`${errChiots.code} ${errChiots.message}`);
   if (colonneAbsente) {
-    ({ data: rows, error: errChiots } = await supabase.from('animaux').select(COLS_CHIOT.replace('destination, ', '')).eq('portee_id', pid).order('nom'));
+    const r = await supabase.from('animaux').select(COLS_CHIOT.replace('destination, ', '')).eq('portee_id', pid).order('nom');
+    rows = r.data as unknown as typeof rows;
+    errChiots = r.error;
   }
   const chiots = (rows ?? []) as ChiotDetail[];
   if (!chiots.length) return null;
