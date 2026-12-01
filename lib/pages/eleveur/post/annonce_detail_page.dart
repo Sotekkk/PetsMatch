@@ -178,6 +178,7 @@ class _AnnonceDetailPageState extends State<AnnonceDetailPage> {
             : double.tryParse(row['saillie_prix'].toString())?.toInt().toString() ?? '')
         : '',
     'saillieConditions': row['saillie_conditions'] ?? '',
+    'extraData': row['extra_data'],
     'saillieGenetique': row['saillie_genetique'] ?? '',
     'dateNaissanceAnimal': _isoToTs(row['date_naissance_animal']),
     'createdAt':         _isoToTs(row['created_at']),
@@ -521,6 +522,8 @@ class _AnnonceDetailPageState extends State<AnnonceDetailPage> {
           const SizedBox(height: 12),
           if (desc.isNotEmpty)
             ...[_DescCard(desc: desc), const SizedBox(height: 12)],
+          if (_InfosEleveurCard.aAfficher(data['extraData']))
+            ...[_InfosEleveurCard(extra: Map<String, dynamic>.from(data['extraData'] as Map)), const SizedBox(height: 12)],
           if (type != 'portee')
             ...[_AnimalCard(data: data), const SizedBox(height: 12)],
           if (espece == 'cheval' && _EquideCard.hasContent(data))
@@ -837,6 +840,46 @@ class _DescCard extends StatelessWidget {
     Text(desc, style: const TextStyle(fontFamily: 'Galey', fontSize: 14,
         color: _dark, height: 1.6)),
   ]);
+}
+
+/// Informations saisies par l'éleveur (annonces.extra_data) : conditions de
+/// vente, placement d'un retraité, prestation de saillie. Jamais de données
+/// internes ni de coordonnées de réservataires. Miroir site : annonces/[id].
+class _InfosEleveurCard extends StatelessWidget {
+  final Map<String, dynamic> extra;
+  const _InfosEleveurCard({required this.extra});
+
+  static bool aAfficher(Object? e) => e is Map &&
+      ((e['conditions_vente'] ?? '').toString().isNotEmpty || (e['modalites_reservation'] ?? '').toString().isNotEmpty
+          || (e['retraite'] is Map && (e['retraite'] as Map).isNotEmpty) || (e['saillie'] is Map && (e['saillie'] as Map).values.any((v) => (v ?? '').toString().isNotEmpty)));
+
+  @override
+  Widget build(BuildContext context) {
+    final lignes = <(String, String)>[];
+    void ajout(String l, Object? v) { if ((v ?? '').toString().trim().isNotEmpty) lignes.add((l, v.toString().trim())); }
+    ajout('Conditions de vente', extra['conditions_vente']);
+    ajout('Réservation', extra['modalites_reservation']);
+    final r = extra['retraite'] is Map ? extra['retraite'] as Map : const {};
+    ajout('Caractère', r['caractere']); ajout('Ententes', r['ententes']); ajout('Conditions de vie recherchées', r['conditions_vie']);
+    ajout('État de santé', r['sante']); ajout('Besoins particuliers', r['besoins']); ajout('Conditions de placement', r['conditions_placement']);
+    final sa = extra['saillie'] is Map ? extra['saillie'] as Map : const {};
+    final naiss = DateTime.tryParse((sa['naissance'] ?? '').toString());
+    ajout('Reproducteur', [
+      if (naiss != null) '${(DateTime.now().difference(naiss).inDays / 365.25).floor()} ans',
+      if ((sa['taille'] ?? '').toString().isNotEmpty) '${sa['taille']} cm',
+      if ((sa['poids'] ?? '').toString().isNotEmpty) '${sa['poids']} kg',
+    ].join(' · '));
+    ajout('Modalités', sa['modalites']); ajout('Conditions sanitaires exigées', sa['sanitaires']);
+    ajout('Conditions contractuelles', sa['contractuelles']); ajout('Tests de santé', sa['tests_sante']); ajout('Localisation', sa['localisation']);
+    final titre = r.isNotEmpty ? 'Placement' : sa.isNotEmpty ? 'La prestation' : 'Conditions de vente';
+    return _sectionCard(titre, Icons.info_outline, [
+      for (final (l, v) in lignes)
+        Padding(padding: const EdgeInsets.only(bottom: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(l, style: const TextStyle(fontFamily: 'Galey', fontSize: 13, fontWeight: FontWeight.w700, color: _dark)),
+          Text(v, style: const TextStyle(fontFamily: 'Galey', fontSize: 14, color: _dark, height: 1.5)),
+        ])),
+    ]);
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

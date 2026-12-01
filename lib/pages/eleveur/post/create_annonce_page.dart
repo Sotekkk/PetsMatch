@@ -71,6 +71,87 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
   final _modalitesCtrl = TextEditingController();
   bool _selectionRestauree = false;
 
+  // ── Module Annonces (sans fiche ni portée) : parcours adaptés au métier
+  // d'éleveur. Miroir site : blocParcours (annonces/creer).
+  late bool _parcoursChoisi = widget.initialData != null || widget.annonceId != null;
+  List<Map<String, dynamic>>? _porteesListe;
+  // Animal individuel / retraité choisi parmi les fiches : annonce liée (animal_id).
+  String? _animalIndividuelId;
+  List<Map<String, dynamic>>? _animauxIndividuels;
+  String _cessionRetraite = 'vente';
+  final Map<String, TextEditingController> _retraiteCtrls = {
+    for (final k in const ['caractere', 'ententes', 'conditions_vie', 'sante', 'besoins', 'conditions_placement']) k: TextEditingController(),
+  };
+  final Map<String, TextEditingController> _saillieCtrls = {
+    for (final k in const ['modalites', 'sanitaires', 'contractuelles', 'tests_sante', 'localisation']) k: TextEditingController(),
+  };
+  Map<String, String?>? _reproInfos;
+
+  Future<void> _chargerPortees() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    try {
+      final rows = List<Map<String, dynamic>>.from(await Supabase.instance.client.from('animaux')
+          .select('id, portee_id, nom_mere, date_naissance, statut, destination, reproducteur, is_retraite')
+          .eq('uid_eleveur', uid).not('portee_id', 'is', null));
+      final g = <String, Map<String, dynamic>>{};
+      for (final a in rows) {
+        final pid = a['portee_id'].toString();
+        final e = g.putIfAbsent(pid, () => {'pid': pid, 'nes': 0, 'dispo': 0,
+          'label': (a['nom_mere'] ?? '').toString().isNotEmpty ? 'Portée de ${a['nom_mere']}' : 'Portée', 'dn': a['date_naissance']});
+        e['nes'] = (e['nes'] as int) + 1;
+        if (commercialDe(a) == 'disponible') e['dispo'] = (e['dispo'] as int) + 1;
+      }
+      final l = g.values.toList()..sort((x, y) => (y['dispo'] as int).compareTo(x['dispo'] as int));
+      if (mounted) setState(() => _porteesListe = l);
+    } catch (_) {
+      if (mounted) setState(() => _porteesListe = []);
+    }
+  }
+
+  /// Individuel : présents non réservés destinés à la vente ; retraité : reproducteurs présents non réservés.
+  Future<void> _chargerAnimauxIndividuels() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    final retraite = _typeVente == 'retraite';
+    try {
+      final rows = List<Map<String, dynamic>>.from(await Supabase.instance.client.from('animaux')
+          .select('id, nom, sexe, espece, race, couleur, couleur_yeux, description, identification, photo_url, pedigree_lof, club_registre, statut, destination, reproducteur, is_retraite, date_naissance, sterilise')
+          .eq('uid_eleveur', uid).order('nom'));
+      if (mounted) {
+        setState(() => _animauxIndividuels = rows.where((a) => retraite
+            ? presenceDe(a) == 'present' && a['statut'] != 'reserve' && const ['reproducteur', 'retraite'].contains(destinationDe(a))
+            : commercialDe(a) == 'disponible').toList());
+      }
+    } catch (_) {
+      if (mounted) setState(() => _animauxIndividuels = []);
+    }
+  }
+
+  void _selectIndividuel(Map<String, dynamic> a) => setState(() {
+    _animalIndividuelId = a['id'].toString();
+    if ((a['espece'] ?? '').toString().isNotEmpty) _espece = a['espece'].toString();
+    _raceCtrl.text = (a['race'] ?? '').toString();
+    _sexe = a['sexe'] == 'femelle' ? 'femelle' : 'male';
+    _couleurCtrl.text = (a['couleur'] ?? '').toString();
+    _couleurYeuxCtrl.text = (a['couleur_yeux'] ?? '').toString();
+    _dateNaissanceAnimal = DateTime.tryParse((a['date_naissance'] ?? '').toString());
+    _numIdentCtrl.text = (a['identification'] ?? '').toString();
+    _sterilise = a['sterilise'] == true;
+    if (_descCtrl.text.isEmpty && (a['description'] ?? '').toString().isNotEmpty) _descCtrl.text = a['description'].toString();
+    if ((a['club_registre'] ?? '').toString().isNotEmpty) _clubPedigreeCtrl.text = a['club_registre'].toString();
+    final photo = (a['photo_url'] ?? '').toString();
+    if (photo.isNotEmpty && !_photosUrls.contains(photo)) _photosUrls = [photo, ..._photosUrls].take(5).toList();
+    if (_typeVente == 'retraite') { _etalonAnimalId = a['id'].toString(); _retraiteAnimalNom = a['nom']?.toString(); }
+    if (_titreCtrl.text.isEmpty && (a['nom'] ?? '').toString().isNotEmpty) {
+      _titreCtrl.text = _typeVente == 'retraite' ? '${a['nom']} — Retraité d\'élevage' : a['nom'].toString();
+    }
+  });
+
+  void _choisirParcours(String objet) {
+    _choisirObjet(objet);
+    setState(() { _parcoursChoisi = true; _etape = 1; _animalIndividuelId = null; _animauxIndividuels = null; });
+    if (objet == 'individuel' || objet == 'retraite') _chargerAnimauxIndividuels();
+  }
+
   List<Map<String, dynamic>> get _choisis =>
       _chiotsPortee.where((c) => _selection.contains(c['id'].toString()) && commercialDe(c) == 'disponible').toList();
   TextEditingController _prixCtrlChiot(String id) => _prixChiotCtrls.putIfAbsent(id, () => TextEditingController());
@@ -393,6 +474,9 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
     'portee_id': _porteeId, 'selection': _selection.toList(), 'prix_commun': _prixCommunCtrl.text,
     'prix_chiots': {for (final e in _prixChiotCtrls.entries) e.key: e.value.text},
     'conditions_vente': _conditionsVenteCtrl.text, 'modalites_reservation': _modalitesCtrl.text,
+    'animal_individuel_id': _animalIndividuelId, 'cession_retraite': _cessionRetraite,
+    'retraite_infos': {for (final e in _retraiteCtrls.entries) e.key: e.value.text},
+    'saillie_infos': {for (final e in _saillieCtrls.entries) e.key: e.value.text},
   };
 
   void _depuisMap(Map<String, dynamic> d) {
@@ -433,6 +517,11 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
     // Photos prises sur l'appareil : seulement celles encore présentes
     _photosFiles = ((d['photos_locales'] as List?) ?? []).map((p) => File(p.toString())).where((f) => f.existsSync()).toList();
     _etape = (d['etape'] as num?)?.toInt() ?? 1;
+    _parcoursChoisi = true;
+    _animalIndividuelId = d['animal_individuel_id']?.toString();
+    _cessionRetraite = d['cession_retraite'] == 'don' ? 'don' : 'vente';
+    ((d['retraite_infos'] as Map?) ?? const {}).forEach((k, v) => _retraiteCtrls[k]?.text = (v ?? '').toString());
+    ((d['saillie_infos'] as Map?) ?? const {}).forEach((k, v) => _saillieCtrls[k]?.text = (v ?? '').toString());
     final pid = d['portee_id']?.toString();
     if (pid != null && pid.isNotEmpty) {
       _porteeId = pid;
@@ -476,6 +565,10 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
     final extra = d['extra_data'] is Map ? Map<String, dynamic>.from(d['extra_data'] as Map) : const <String, dynamic>{};
     // Création ou brouillon seulement : une annonce publiée se modifie par le parcours habituel.
     if (widget.annonceId == null || _estBrouillon) _porteeId = (d['portee_id'] ?? extra['portee_id'])?.toString();
+    if (d['type'] != 'portee' && d['type_vente'] != 'saillie' && d['animal_id'] != null) _animalIndividuelId = d['animal_id'].toString();
+    _cessionRetraite = extra['cession'] == 'don' ? 'don' : 'vente';
+    ((extra['retraite'] as Map?) ?? const {}).forEach((k, v) => _retraiteCtrls[k]?.text = (v ?? '').toString());
+    ((extra['saillie'] as Map?) ?? const {}).forEach((k, v) => _saillieCtrls[k]?.text = (v ?? '').toString());
     if (_porteeId != null && extra['portee_id'] != null) {
       // Brouillon repris : sélection, prix et conditions conservés.
       _selectionRestauree = true;
@@ -800,6 +893,18 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
       if (lof.isNotEmpty)  _pereRegistre = lof;
       if (club.isNotEmpty) _clubPedigreeCtrl.text = club;
     });
+    // Âge, taille et poids repris de la fiche du reproducteur.
+    if (r != null) {
+      try {
+        final f = await Supabase.instance.client.from('animaux').select('taille, poids, date_naissance').eq('id', r['id']).maybeSingle();
+        if (f != null && mounted) {
+          setState(() => _reproInfos = {
+            'taille': f['taille']?.toString(), 'poids': f['poids']?.toString(),
+            'naissance': (f['date_naissance'] ?? '').toString().isEmpty ? null : f['date_naissance'].toString().substring(0, 10),
+          });
+        }
+      } catch (_) {}
+    }
   }
 
   Future<void> _pickRetraite() async {
@@ -1262,6 +1367,22 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
       supaData['is_suspect'] = _suspectReasons.isNotEmpty;
       supaData['suspect_reasons'] = _suspectReasons;
 
+      // Animal individuel / retraité choisi parmi les fiches : annonce liée (animal_id),
+      // contrôlée et synchronisée par la base (migration_annonces_synchro_elevage.sql).
+      Map<String, String> nettoyer(Map<String, TextEditingController> m) =>
+          {for (final e in m.entries) if (e.value.text.trim().isNotEmpty) e.key: e.value.text.trim()};
+      if (!_modePortee && _type == 'animal' && _typeVente != 'saillie' && _typeVente != 'retraite') {
+        supaData['animal_id'] = _animalIndividuelId;
+      }
+      if (_typeVente == 'retraite') {
+        supaData['animal_id'] = _animalIndividuelId ?? _etalonAnimalId;
+        if (_cessionRetraite == 'don') supaData['prix'] = null;
+        supaData['extra_data'] = {'cession': _cessionRetraite, 'retraite': nettoyer(_retraiteCtrls)};
+      }
+      if (_typeVente == 'saillie') {
+        supaData['extra_data'] = {'saillie': {...nettoyer(_saillieCtrls), if (_reproInfos != null) ..._reproInfos!}};
+      }
+
       // Portée : l'annonce référence les fiches (animalId / animal_id), sans les copier ni les modifier.
       if (_modePortee) {
         final choisis = _choisis;
@@ -1390,6 +1511,7 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_parcoursChoisi && _brouillonLocal == null) return _ecranParcours();
     final isSaillie  = _typeVente == 'saillie';
     final isRetraite = _typeVente == 'retraite';
     final chienChat  = _espece == 'chien' || _espece == 'chat';
@@ -1397,15 +1519,17 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
     final etape1 = _modePortee ? <Widget>[_sectionPorteeRecap(), gap, _sectionSelectionChiots()] : <Widget>[
       // Type, espèce et race : verrouillés une fois publiée (contrôle serveur).
       _lockable(_sectionType()), gap,
-      _lockable(_sectionEspece()), gap,
+      if (!isSaillie && _type == 'animal' && widget.annonceId == null) ...[_sectionAnimalFiche(), gap],
+      if (_animalIndividuelId == null) ...[_lockable(_sectionEspece()), gap],
       if (_type == 'portee') ...[_sectionPortee(), gap],
-      if (_type == 'animal') ...[_sectionAnimal(), gap],
+      if (_type == 'animal' && _animalIndividuelId == null) ...[_sectionAnimal(), gap],
       if (_type == 'portee') ...[_sectionAnimauxPortee(), gap],
       _sectionDescription(),
     ];
     final etape2 = _modePortee ? <Widget>[_sectionInfosPortee(), gap, _sectionSante(), gap, _sectionPedigree()] : <Widget>[
       if (_espece == 'cheval') ...[_sectionIdentificationEquin(), gap],
       if (chienChat && _type != 'portee') ...[_sectionIdentificationAnimal(), gap],
+      if (isRetraite) ...[_sectionPlacementRetraite(), gap],
       _sectionSante(), gap,
       if (!isSaillie && !isRetraite) ...[_lockable(_sectionMere()), gap],
       if (!isSaillie && !isRetraite) ...[_lockable(_sectionPere()), gap],
@@ -1794,6 +1918,142 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
             style: TextStyle(fontFamily: 'Galey', fontSize: 11.5, color: Colors.grey.shade600)),
       ]);
 
+  /// Animal individuel / retraité : choisi parmi les fiches de l'élevage (identité en lecture seule).
+  Widget _sectionAnimalFiche() {
+    final retraite = _typeVente == 'retraite';
+    final liste = _animauxIndividuels;
+    return _card(retraite ? 'Reproducteur à placer' : 'Animal à placer', Icons.pets_outlined, [
+      if (liste == null)
+        OutlinedButton(onPressed: _chargerAnimauxIndividuels,
+            style: OutlinedButton.styleFrom(foregroundColor: _teal, side: const BorderSide(color: _teal)),
+            child: const Text('Choisir parmi mes animaux', style: TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700)))
+      else if (liste.isEmpty)
+        Text(retraite ? 'Aucun reproducteur présent et non réservé.' : 'Aucun animal disponible (présent, non réservé, destiné à la vente).',
+            style: TextStyle(fontFamily: 'Galey', fontSize: 13, color: Colors.grey.shade600))
+      else
+        for (final a in liste)
+          InkWell(
+            onTap: () => _selectIndividuel(a),
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 4),
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: _animalIndividuelId == a['id'].toString() ? _teal.withValues(alpha: 0.06) : Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: _animalIndividuelId == a['id'].toString() ? _teal : Colors.grey.shade200),
+              ),
+              child: Row(children: [
+                ClipRRect(borderRadius: BorderRadius.circular(6), child: SizedBox(width: 38, height: 38,
+                    child: (a['photo_url'] ?? '').toString().isEmpty ? Container(color: Colors.grey.shade200)
+                        : Image.network(a['photo_url'].toString(), fit: BoxFit.cover))),
+                const SizedBox(width: 10),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text((a['nom'] ?? 'Sans nom').toString(), style: const TextStyle(fontFamily: 'Galey', fontSize: 14, fontWeight: FontWeight.w700, color: _dark)),
+                  Text([a['race'], a['sexe'] == 'femelle' ? 'Femelle' : a['sexe'] == 'male' ? 'Mâle' : null, libelleDestination(a)]
+                      .where((v) => (v ?? '').toString().isNotEmpty).join(' · '),
+                      style: TextStyle(fontFamily: 'Galey', fontSize: 12, color: Colors.grey.shade600)),
+                ])),
+              ]),
+            ),
+          ),
+      if (_animalIndividuelId != null) ...[
+        const Divider(height: 18),
+        _ligneInfo('Espèce et race', [_espece, _raceCtrl.text].where((v) => v.isNotEmpty).join(' · ')),
+        _ligneInfo('Sexe', _sexe == 'femelle' ? 'Femelle' : 'Mâle'),
+        _ligneInfo('Naissance', _dateNaissanceAnimal == null ? '' : DateFormat('dd/MM/yyyy').format(_dateNaissanceAnimal!)),
+        _ligneInfo('Identification', _numIdentCtrl.text),
+        _ligneInfo('Stérilisé(e)', _sterilise ? 'Oui' : 'Non'),
+        Text('Repris de la fiche : pour corriger, modifiez la fiche de l\'animal.',
+            style: TextStyle(fontFamily: 'Galey', fontSize: 11.5, color: Colors.grey.shade600)),
+      ] else if (!retraite && liste != null)
+        Text('Animal non enregistré dans PetsMatch : renseignez-le ci-dessous.',
+            style: TextStyle(fontFamily: 'Galey', fontSize: 11.5, color: Colors.grey.shade600)),
+    ]);
+  }
+
+  /// Retraité : informations de placement d'un animal adulte (annonces.extra_data.retraite).
+  Widget _sectionPlacementRetraite() => _card('Placement', Icons.home_outlined, [
+        for (final (k, l, ph) in const [
+          ('caractere', 'Caractère', 'Calme, joueur, attaché à l\'humain…'),
+          ('ententes', 'Ententes avec les autres animaux', 'Chiens, chats, enfants…'),
+          ('conditions_vie', 'Conditions de vie recherchées', 'Jardin, présence au foyer, rythme…'),
+          ('sante', 'État de santé', 'Suivi vétérinaire, traitements en cours…'),
+          ('besoins', 'Besoins particuliers', 'Alimentation, soins, accompagnement…'),
+          ('conditions_placement', 'Conditions de placement', 'Visite, contrat, suivi après le départ…'),
+        ]) ...[
+          _label('$l (optionnel)'),
+          _textField(_retraiteCtrls[k]!, ph, maxLines: 2),
+          const SizedBox(height: 10),
+        ],
+        if (_dateNaissanceAnimal != null)
+          Text('Âge : ${(DateTime.now().difference(_dateNaissanceAnimal!).inDays / 365.25).floor()} ans · Stérilisé(e) : ${_sterilise ? 'oui' : 'non'}',
+              style: TextStyle(fontFamily: 'Galey', fontSize: 12, color: Colors.grey.shade600)),
+      ]);
+
+  /// Écran d'accueil : que publier ? (création depuis le module Annonces).
+  Widget _ecranParcours() {
+    Widget carte(String titre, String detail, IconData icone, VoidCallback onTap, {bool actif = false}) => Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: actif ? _teal.withValues(alpha: 0.06) : Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: actif ? _teal : Colors.grey.shade300),
+              ),
+              child: Row(children: [
+                Icon(icone, color: _teal, size: 26),
+                const SizedBox(width: 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(titre, style: const TextStyle(fontFamily: 'Galey', fontSize: 15, fontWeight: FontWeight.w700, color: _dark)),
+                  Text(detail, style: TextStyle(fontFamily: 'Galey', fontSize: 12.5, color: Colors.grey.shade600)),
+                ])),
+                const Icon(Icons.chevron_right, color: Colors.grey),
+              ]),
+            ),
+          ),
+        );
+    return Scaffold(
+      backgroundColor: Colors.white,
+      appBar: AppBar(backgroundColor: _teal, foregroundColor: Colors.white, elevation: 0,
+          title: const Text('Nouvelle annonce', style: TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700, fontSize: 18))),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        const Text('Que souhaitez-vous publier ?', style: TextStyle(fontFamily: 'Galey', fontSize: 17, fontWeight: FontWeight.w800, color: _dark)),
+        const SizedBox(height: 4),
+        Text('Le formulaire s\'adapte à votre choix et reprend les informations de vos fiches.',
+            style: TextStyle(fontFamily: 'Galey', fontSize: 13, color: Colors.grey.shade600)),
+        const SizedBox(height: 14),
+        carte('Vendre un ou plusieurs chiots', 'Depuis une portée enregistrée', Icons.groups_outlined,
+            () { setState(() => _porteesListe = null); _chargerPortees(); }, actif: _porteesListe != null),
+        if (_porteesListe != null) ...[
+          if (_porteesListe!.isEmpty)
+            Padding(padding: const EdgeInsets.only(bottom: 10), child: Text('Aucune portée enregistrée. Créez d\'abord la portée dans Mes animaux.',
+                style: TextStyle(fontFamily: 'Galey', fontSize: 13, color: Colors.grey.shade600)))
+          else
+            for (final g in _porteesListe!)
+              ListTile(
+                enabled: (g['dispo'] as int) > 0,
+                contentPadding: const EdgeInsets.only(left: 12, right: 4),
+                title: Text(g['label'].toString(), style: const TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700)),
+                subtitle: Text('${g['dispo']} disponible${(g['dispo'] as int) > 1 ? 's' : ''} sur ${g['nes']}', style: const TextStyle(fontFamily: 'Galey')),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  setState(() { _porteeId = g['pid'].toString(); _parcoursChoisi = true; _etape = 1; });
+                  _chargerChiotsPortee();
+                },
+              ),
+        ],
+        carte('Placer un animal individuel', 'Vente ou don d\'un animal de l\'élevage', Icons.person_outline, () => _choisirParcours('individuel')),
+        carte('Placer un retraité d\'élevage', 'Vente ou don d\'un reproducteur', Icons.favorite_border, () => _choisirParcours('retraite')),
+        carte('Proposer une saillie', 'Prestation de reproduction', Icons.handshake_outlined, () => _choisirParcours('saillie')),
+      ]),
+    );
+  }
+
   Widget _recap() {
     final prix = _modePortee ? () {
           final l = _choisis.map((c) => double.tryParse(_prixDe(c['id'].toString()))).whereType<double>().toList();
@@ -2176,6 +2436,30 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
     return _card('Type d\'annonce', Icons.campaign_outlined, [
       // Éleveur : vente seulement pour une portée ; vente ou don pour un animal
       // individuel ; ni l'un ni l'autre pour une saillie. Adoption : profil association.
+      if (objet == 'retraite') ...[
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final (v, t, dt, ic) in const [('vente', 'Vente', 'Proposer à la vente', Icons.sell_outlined), ('don', 'Don', 'Cession gratuite', Icons.card_giftcard_outlined)])
+            Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: InkWell(
+              onTap: () => setState(() => _cessionRetraite = v),
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: _cessionRetraite == v ? _teal.withValues(alpha: 0.06) : Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: _cessionRetraite == v ? _teal : Colors.grey.shade300, width: _cessionRetraite == v ? 1.5 : 1),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(ic, size: 18, color: _cessionRetraite == v ? _teal : Colors.grey.shade600),
+                  const SizedBox(height: 6),
+                  Text(t, style: const TextStyle(fontFamily: 'Galey', fontSize: 13.5, fontWeight: FontWeight.w700, color: _dark)),
+                  Text(dt, style: TextStyle(fontFamily: 'Galey', fontSize: 11, color: Colors.grey.shade600)),
+                ]),
+              ),
+            ))),
+        ]),
+        const SizedBox(height: 14),
+      ],
       if (objet == 'individuel') ...[
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: _optionCession('vente', 'Vente', 'Proposer à la vente', Icons.sell_outlined)),
@@ -2617,6 +2901,25 @@ class _CreateAnnoncePageState extends State<CreateAnnoncePage> {
     _label('Conditions & informations complémentaires'),
     _textField(_saillieCondCtrl,
         'Ex: Droit au chiot, contrat de saillie, tests génétiques requis...', maxLines: 3),
+    if (_reproInfos != null) ...[
+      const SizedBox(height: 10),
+      _ligneInfo('Âge du reproducteur', _reproInfos!['naissance'] == null ? ''
+          : '${(DateTime.now().difference(DateTime.parse(_reproInfos!['naissance']!)).inDays / 365.25).floor()} ans'),
+      _ligneInfo('Taille', _reproInfos!['taille'] == null ? '' : '${_reproInfos!['taille']} cm'),
+      _ligneInfo('Poids', _reproInfos!['poids'] == null ? '' : '${_reproInfos!['poids']} kg'),
+      Text('Repris de la fiche du reproducteur.', style: TextStyle(fontFamily: 'Galey', fontSize: 11, color: Colors.grey.shade600)),
+    ],
+    for (final (k, l, ph) in const [
+      ('modalites', 'Modalités de saillie', 'Naturelle, insémination, déplacement…'),
+      ('sanitaires', 'Conditions sanitaires exigées', 'Tests, vaccins, frottis de la femelle…'),
+      ('contractuelles', 'Conditions contractuelles', 'Contrat de saillie, droit au chiot…'),
+      ('tests_sante', 'Tests de santé du reproducteur', 'Dysplasie, tests ADN, cardiologie…'),
+      ('localisation', 'Localisation', 'Ville ou département'),
+    ]) ...[
+      const SizedBox(height: 10),
+      _label('$l (optionnel)'),
+      _textField(_saillieCtrls[k]!, ph, maxLines: k == 'localisation' ? 1 : 2),
+    ],
     if (_espece == 'cheval') ...[
       const SizedBox(height: 10),
       _label('Statut génétique de l\'étalon (optionnel)'),

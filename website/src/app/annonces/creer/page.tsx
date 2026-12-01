@@ -119,6 +119,18 @@ function CreerAnnoncePageInner() {
   const [prixParChiot, setPrixParChiot] = useState<Record<string, string>>({});
   const [conditionsVente, setConditionsVente] = useState('');
   const [modalitesReservation, setModalitesReservation] = useState('');
+  // Parcours éleveur depuis le module Annonces (sans fiche ni portée) :
+  // vendre des chiots, placer un animal, placer un retraité, proposer une saillie.
+  const [parcoursChoisi, setParcoursChoisi] = useState(!!searchParams.get('portee_id') || !!searchParams.get('brouillon'));
+  const [porteesListe, setPorteesListe] = useState<{ pid: string; label: string; dispo: number; nes: number }[] | null>(null);
+  // Animal individuel / retraité choisi parmi les fiches : l'annonce y est liée (animal_id).
+  const [animalIndividuelId, setAnimalIndividuelId] = useState<string | null>(null);
+  const [animauxIndividuels, setAnimauxIndividuels] = useState<(MyAnimal & { statut?: string | null; destination?: string | null; reproducteur?: boolean | null; is_retraite?: boolean | null; date_naissance?: string | null; sterilise?: boolean | null })[] | null>(null);
+  // Retraité : informations de placement (annonces.extra_data.retraite).
+  const [retraiteInfos, setRetraiteInfos] = useState({ caractere: '', ententes: '', conditions_vie: '', sante: '', besoins: '', conditions_placement: '' });
+  // Saillie : prestation (annonces.extra_data.saillie) ; reproducteur repris de sa fiche.
+  const [saillieInfos, setSaillieInfos] = useState({ modalites: '', sanitaires: '', contractuelles: '', localisation: '', tests_sante: '' });
+  const [reproInfos, setReproInfos] = useState<{ taille: string | null; poids: string | null; naissance: string | null } | null>(null);
   const [cession, setCession] = useState<'vente' | 'don'>('vente');
   // Éleveur : vente seulement pour une portée ; ni vente ni don pour une saillie.
   // (Adoption : profil association, page association/adoption.)
@@ -397,6 +409,7 @@ function CreerAnnoncePageInner() {
     pereAnimalId, pereNom, perePuce, pereRace, pereCouleur, pereCouleurYeux, pereDescription, pereRegistre, perePhotoPreview: perePhotoPreview?.startsWith('blob:') ? null : perePhotoPreview,
     pereSource, pereEleveurReseau, photosExistantes, etape,
     porteeVerrouillee, selection, prixCommun, prixParChiot, conditionsVente, modalitesReservation,
+    parcoursChoisi, animalIndividuelId, retraiteInfos, saillieInfos,
   };
   const cleBrouillon = user ? `pm_annonce_brouillon_${user.uid}` : null;
 
@@ -436,6 +449,9 @@ function CreerAnnoncePageInner() {
     if (pv) chiotsCharges.current = true;
     setPorteeVerrouillee(pv); setSelection(g('selection', [])); setPrixCommun(g('prixCommun', ''));
     setPrixParChiot(g('prixParChiot', {})); setConditionsVente(g('conditionsVente', '')); setModalitesReservation(g('modalitesReservation', ''));
+    setParcoursChoisi(true); setAnimalIndividuelId(g('animalIndividuelId', null));
+    setRetraiteInfos(r => ({ ...r, ...g<Record<string, string>>('retraiteInfos', {}) }));
+    setSaillieInfos(r => ({ ...r, ...g<Record<string, string>>('saillieInfos', {}) }));
   }
 
   // ── Reprise d'un brouillon enregistré (?brouillon=<id>)
@@ -450,7 +466,6 @@ function CreerAnnoncePageInner() {
       const bebes = ((a.animaux_portee as Record<string, unknown>[] | null) ?? []).map(bb => ({ ...bb, id: genId() })) as unknown as AnimalPortee[];
       restaurer({
         type: a.type === 'portee' ? 'portee' : tv === 'saillie' ? 'saillie' : tv === 'retraite' ? 'retraite' : 'compagnon',
-        cession: ['vente', 'adoption', 'don'].includes(tv) ? tv : 'vente',
         titre: a.titre, espece: DB_TO_ESPECE[a.espece as string] ?? 'Chien', especeAutre: a.espece_autre, race: a.race, description: a.description,
         sexeAnimal: a.sexe, couleurAnimal: a.couleur, couleurYeuxAnimal: a.couleur_yeux, sterilise: a.sterilise,
         prix: a.prix != null ? String(a.prix) : '',
@@ -472,6 +487,10 @@ function CreerAnnoncePageInner() {
         pereCouleur: a.pere_couleur, pereCouleurYeux: a.pere_couleur_yeux, pereDescription: a.pere_description, pereRegistre: a.pere_registre,
         perePhotoPreview: a.pere_photo_url, pereSource: 'mien',
         photosExistantes: (a.photos as string[] | null) ?? [],
+        animalIndividuelId: a.type !== 'portee' && tv !== 'saillie' ? a.animal_id ?? null : null,
+        retraiteInfos: (a.extra_data as Record<string, unknown> | null)?.retraite ?? {},
+        saillieInfos: (a.extra_data as Record<string, unknown> | null)?.saillie ?? {},
+        cession: (a.extra_data as Record<string, unknown> | null)?.cession === 'don' ? 'don' : ['vente', 'don'].includes(tv) ? tv : 'vente',
         // Annonce créée depuis une portée : parcours et sélection conservés.
         ...((a.extra_data as Record<string, unknown> | null)?.portee_id ? (() => {
           const x = a.extra_data as Record<string, unknown>;
@@ -572,6 +591,53 @@ function CreerAnnoncePageInner() {
     setLoadingMales(false);
   }
 
+  // ── Parcours éleveur : portées et animaux éligibles (fiches de l'élevage).
+  async function chargerPortees() {
+    const { data } = await supabase.from('animaux')
+      .select('id, portee_id, nom_mere, date_naissance, statut, destination, reproducteur, is_retraite')
+      .eq('uid_eleveur', user!.uid).not('portee_id', 'is', null);
+    const groupes = new Map<string, { pid: string; label: string; dispo: number; nes: number; dn: string }>();
+    for (const a of (data ?? []) as Record<string, string | boolean | null>[]) {
+      const pid = String(a.portee_id);
+      const g = groupes.get(pid) ?? { pid, label: a.nom_mere ? `Portée de ${a.nom_mere}` : 'Portée', dispo: 0, nes: 0, dn: String(a.date_naissance ?? '') };
+      g.nes++;
+      if (commercialDe(a as never) === 'disponible') g.dispo++;
+      groupes.set(pid, g);
+    }
+    setPorteesListe([...groupes.values()]
+      .map(g => ({ ...g, label: g.dn ? `${g.label} — née le ${new Date(g.dn).toLocaleDateString('fr-FR')}` : g.label }))
+      .sort((x, y) => (y.dispo > 0 ? 1 : 0) - (x.dispo > 0 ? 1 : 0) || y.label.localeCompare(x.label)));
+  }
+
+  /** Individuel : présents non réservés destinés à la vente ; retraité : reproducteurs (actifs ou retraités) présents non réservés. */
+  async function chargerAnimauxIndividuels(pour: 'individuel' | 'retraite') {
+    setAnimauxIndividuels(null);
+    const { data } = await supabase.from('animaux')
+      .select('id, nom, sexe, espece, race, couleur, couleur_yeux, description, identification, photo_url, pedigree_lof, club_registre, statut, destination, reproducteur, is_retraite, date_naissance, sterilise')
+      .eq('uid_eleveur', user!.uid).order('nom');
+    const tous = (data ?? []) as NonNullable<typeof animauxIndividuels>;
+    setAnimauxIndividuels(tous.filter(a => pour === 'individuel'
+      ? commercialDe(a) === 'disponible'
+      : presenceDe(a) === 'present' && a.statut !== 'reserve' && ['reproducteur', 'retraite'].includes(destinationDe(a))));
+  }
+
+  function selectIndividuel(a: NonNullable<typeof animauxIndividuels>[number]) {
+    setAnimalIndividuelId(a.id);
+    if (a.espece) { const e = DB_TO_ESPECE[a.espece]; if (e) setEspece(e); }
+    setRace(a.race ?? '');
+    setSexeAnimal(a.sexe === 'femelle' ? 'femelle' : 'male');
+    setCouleurAnimal(a.couleur ?? ''); setCouleurYeuxAnimal(a.couleur_yeux ?? '');
+    setDateNaissanceAnimal(a.date_naissance ? String(a.date_naissance).substring(0, 10) : '');
+    setNumIdentification(a.identification ?? '');
+    setSterilise(!!a.sterilise);
+    if (a.description && !description) setDescription(a.description);
+    if (a.pedigree_lof) setNumRegistre(a.pedigree_lof);
+    if (a.club_registre) setClubPedigree(a.club_registre);
+    if (a.photo_url) setPhotosExistantes(p => p.includes(a.photo_url!) ? p : [a.photo_url!, ...p].slice(0, 5));
+    if (type === 'retraite') { setRetraiteAnimalId(a.id); setRetraiteAnimalNom(a.nom); }
+    if (!titre && a.nom) setTitre(type === 'retraite' ? `${a.nom} — Retraité d'élevage` : a.nom);
+  }
+
   async function loadAllAnimals() {
     setLoadingRetraite(true);
     const { data } = await supabase.from('animaux')
@@ -606,6 +672,11 @@ function CreerAnnoncePageInner() {
     }
     if (a.race) setRace(a.race);
     if (!titre && a.nom) setTitre(`${a.nom} — Saillie`);
+    if (a.photo_url) setPhotosExistantes(p => p.includes(a.photo_url!) ? p : [a.photo_url!, ...p].slice(0, 5));
+    // Âge, taille et poids repris de la fiche du reproducteur.
+    supabase.from('animaux').select('taille, poids, date_naissance').eq('id', a.id).maybeSingle().then(({ data }) => {
+      if (data) setReproInfos({ taille: data.taille != null ? String(data.taille) : null, poids: data.poids != null ? String(data.poids) : null, naissance: data.date_naissance ? String(data.date_naissance).substring(0, 10) : null });
+    });
     setShowEtalonPicker(false);
   }
 
@@ -1194,6 +1265,24 @@ function CreerAnnoncePageInner() {
           });
         }
       }
+      // Animal individuel / retraité choisi parmi les fiches : annonce liée (animal_id),
+      // contrôlée et synchronisée par la base (migration_annonces_synchro_elevage.sql).
+      const nettoyer = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
+      if (!modePortee && type === 'compagnon') {
+        Object.assign(payload, { animal_id: animalIndividuelId });
+      }
+      if (type === 'retraite') {
+        Object.assign(payload, {
+          animal_id: animalIndividuelId ?? retraiteAnimalId,
+          prix: cession === 'don' ? null : (prix ? Number(prix) : null),
+          extra_data: { cession, retraite: nettoyer(retraiteInfos) },
+        });
+      }
+      if (type === 'saillie') {
+        Object.assign(payload, {
+          extra_data: { saillie: { ...nettoyer(saillieInfos), ...(reproInfos ? { taille: reproInfos.taille, poids: reproInfos.poids, naissance: reproInfos.naissance } : {}) } },
+        });
+      }
       const idAnnonce = brouillonId ?? genId();
       const { error: insertError } = brouillonId
         ? await supabase.from('annonces').update(payload).eq('id', brouillonId)
@@ -1331,6 +1420,56 @@ function CreerAnnoncePageInner() {
   const situationChiot = (c: ChiotAnnonce) => presenceDe(c) !== 'present' ? libellePresence(c)
     : destinationDe(c) !== 'vente' ? libelleDestination(c) : libelleCommercial(c);
   const lienPortee = porteeVerrouillee ? `/mes-animaux/portee/${encodeURIComponent(porteeVerrouillee)}` : '#';
+  // ── Module Annonces (sans fiche ni portée) : parcours adaptés au métier d'éleveur.
+  const choisirParcours = (t: 'compagnon' | 'retraite' | 'saillie') => {
+    setType(t); setCession('vente'); setParcoursChoisi(true); setEtape(1);
+    if (t !== 'saillie') chargerAnimauxIndividuels(t === 'retraite' ? 'retraite' : 'individuel');
+  };
+  const PARCOURS: { cle: string; titre: string; detail: string; path: string; action: () => void }[] = [
+    { cle: 'chiots', titre: 'Vendre un ou plusieurs chiots', detail: 'Depuis une portée enregistrée', path: 'M18 18.72a9.09 9.09 0 003.74-.48 3 3 0 00-4.68-2.72M18 18.72a5.99 5.99 0 00-12 0m12 0a8.94 8.94 0 01-6 2.28 8.94 8.94 0 01-6-2.28m0 0a9.09 9.09 0 01-3.74-.48 3 3 0 014.68-2.72M15 7a3 3 0 11-6 0 3 3 0 016 0z', action: () => { setPorteesListe(null); chargerPortees(); } },
+    { cle: 'individuel', titre: 'Placer un animal individuel', detail: 'Vente ou don d’un animal de l’élevage', path: 'M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.5 20.12a7.5 7.5 0 0115 0', action: () => choisirParcours('compagnon') },
+    { cle: 'retraite', titre: 'Placer un retraité d’élevage', detail: 'Vente ou don d’un reproducteur', path: 'M21 8.25c0-2.49-2.1-4.5-4.69-4.5-1.94 0-3.6 1.13-4.31 2.73-.71-1.6-2.37-2.73-4.31-2.73C5.1 3.75 3 5.76 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12z', action: () => choisirParcours('retraite') },
+    { cle: 'saillie', titre: 'Proposer une saillie', detail: 'Prestation de reproduction', path: 'M9.6 3H4.5A1.5 1.5 0 003 4.5v5.1c0 .4.16.78.44 1.06l9.26 9.26a1.5 1.5 0 002.12 0l5.12-5.12a1.5 1.5 0 000-2.12L10.66 3.44A1.5 1.5 0 009.6 3zM7.5 7.5h.01', action: () => choisirParcours('saillie') },
+  ];
+  const blocParcours = (
+    <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-5">
+      <div>
+        <h2 className="text-base font-bold text-[#1F2A2E]">Que souhaitez-vous publier ?</h2>
+        <p className="text-sm text-gray-500">Le formulaire s’adapte à votre choix et reprend les informations de vos fiches.</p>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {PARCOURS.map(p => (
+          <button key={p.cle} type="button" onClick={p.action}
+            className={`flex items-start gap-3 text-left p-4 rounded-lg border transition-colors ${p.cle === 'chiots' && porteesListe ? 'border-[#0C5C6C] ring-1 ring-[#0C5C6C] bg-[#E8F4F6]/60' : 'border-gray-200 hover:border-[#0C5C6C]'}`}>
+            <svg className="w-6 h-6 flex-shrink-0 text-[#0C5C6C]" fill="none" stroke="currentColor" strokeWidth={1.5} viewBox="0 0 24 24" aria-hidden><path strokeLinecap="round" strokeLinejoin="round" d={p.path} /></svg>
+            <span><span className="block text-sm font-semibold text-[#1F2A2E]">{p.titre}</span><span className="block text-xs text-gray-500">{p.detail}</span></span>
+          </button>
+        ))}
+      </div>
+      {porteesListe && (
+        <div>
+          <p className="text-sm font-semibold text-gray-700 mb-2">Choisissez la portée</p>
+          {porteesListe.length === 0 ? (
+            <p className="text-sm text-gray-500 border border-dashed border-gray-200 rounded-lg p-3">Aucune portée enregistrée. Créez d’abord la portée dans Mes animaux.</p>
+          ) : (
+            <ul className="space-y-1.5">
+              {porteesListe.map(g => (
+                <li key={g.pid}>
+                  <button type="button" disabled={g.dispo === 0}
+                    onClick={() => { setPorteeVerrouillee(g.pid); setParcoursChoisi(true); setEtape(1); }}
+                    className="w-full flex items-center justify-between gap-3 p-3 rounded-lg border border-gray-200 text-left hover:border-[#0C5C6C] disabled:opacity-50 disabled:hover:border-gray-200">
+                    <span className="text-sm font-semibold text-[#1F2A2E]">{g.label}</span>
+                    <span className="text-xs text-gray-500 shrink-0">{g.dispo} disponible{g.dispo > 1 ? 's' : ''} sur {g.nes}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
   const blocSelectionPortee = (
     <>
       <div className="border border-gray-200 rounded-lg p-4">
@@ -1470,6 +1609,7 @@ function CreerAnnoncePageInner() {
         </div>
       )}
 
+      {!parcoursChoisi ? blocParcours : (
       <div className="bg-white rounded-xl border border-gray-200 p-6">
         <form onSubmit={handleSubmit} className="space-y-5">
 
@@ -1496,19 +1636,11 @@ function CreerAnnoncePageInner() {
               <p className="text-sm text-gray-500">{modePortee ? 'Informations de la portée (lecture seule) et chiots proposés à la vente.' : 'Type d’annonce et identité de l’animal.'}</p>
             </div>
           {modePortee ? blocSelectionPortee : (<>
-          {/* ── Objet de l'annonce ── */}
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">Objet de l&apos;annonce</label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {([['portee', 'Vente de chiots / portée'], ['compagnon', 'Animal individuel'], ['retraite', 'Retraité d\'élevage'], ['saillie', 'Saillie']] as [string, string][]).map(([v, l]) => (
-                <button key={v} type="button" onClick={() => setType(v as typeof type)}
-                  className={`py-2.5 rounded-lg text-sm font-medium border transition-colors ${
-                    type === v ? 'border-[#0C5C6C] bg-[#E8F4F6] text-[#0C5C6C]' : 'border-gray-200 text-gray-600 hover:border-gray-300'
-                  }`}>
-                  {l}
-                </button>
-              ))}
-            </div>
+          {/* ── Parcours choisi (Vendre des chiots, animal individuel, retraité, saillie) ── */}
+          <div className="flex items-center justify-between gap-3 border border-gray-200 rounded-lg px-3 py-2.5">
+            <p className="text-sm text-[#1F2A2E]"><span className="text-gray-500">Annonce : </span><span className="font-semibold">{
+              type === 'saillie' ? 'Proposer une saillie' : type === 'retraite' ? 'Placer un retraité d’élevage' : type === 'portee' ? 'Vente de chiots (saisie libre)' : 'Placer un animal individuel'}</span></p>
+            {!brouillonId && <button type="button" onClick={() => setParcoursChoisi(false)} className="text-xs font-semibold text-[#0C5C6C] hover:underline shrink-0">Changer</button>}
           </div>
           {/* ── Vente ou don : animal individuel et retraité seulement (adoption : profil association) ── */}
           {(type === 'compagnon' || type === 'retraite') && (
@@ -1549,21 +1681,73 @@ function CreerAnnoncePageInner() {
                 {showEtalonPicker && <AnimalPickerList animals={myAllMales} isLoading={loadingAllMales} onSelect={selectEtalon} />}
               </div>
             )}
-            {/* Retraité : picker AVANT espèce pour auto-remplissage */}
-            {type === 'retraite' && (
-              <div className="mt-3 relative">
-                <button type="button"
-                  onClick={async () => { if (!showRetraitePicker) await loadAllAnimals(); setShowRetraitePicker(!showRetraitePicker); }}
-                  className="w-full flex items-center gap-2 px-4 py-3 border border-[#0C5C6C] text-[#0C5C6C] rounded-lg text-sm font-semibold hover:bg-[#E8F4F6] transition-colors">
-                  <span>{retraiteAnimalId ? `${retraiteAnimalNom} — changer` : 'Sélectionner l\'animal retraité (espèce & race auto-remplies)'}</span>
-                </button>
-                {!retraiteAnimalId && <p className="text-xs text-gray-400 mt-1">L&apos;espèce, la race et les infos seront pré-remplies automatiquement.</p>}
-                {showRetraitePicker && <AnimalPickerList animals={myAnimalsAll} isLoading={loadingRetraite} onSelect={selectRetraite} />}
+          </div>
+          {/* Animal individuel / retraité : choisi parmi les fiches de l'élevage (identité reprise, en lecture seule). */}
+          {(type === 'compagnon' || type === 'retraite') && (
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <p className="text-sm font-semibold text-gray-700">{type === 'retraite' ? 'Reproducteur à placer' : 'Animal à placer'}</p>
+                {animalIndividuelId && (
+                  <a href={`/mes-animaux/${animalIndividuelId}`} target="_blank" rel="noreferrer" className="text-xs font-semibold text-[#0C5C6C] hover:underline">Modifier la fiche de l’animal</a>
+                )}
               </div>
-            )}
+              {animauxIndividuels === null ? (
+                <button type="button" onClick={() => chargerAnimauxIndividuels(type === 'retraite' ? 'retraite' : 'individuel')}
+                  className="w-full px-4 py-3 border border-[#0C5C6C] text-[#0C5C6C] rounded-lg text-sm font-semibold hover:bg-[#E8F4F6]">
+                  Choisir parmi mes animaux
+                </button>
+              ) : animauxIndividuels.length === 0 ? (
+                <p className="text-sm text-gray-500 border border-dashed border-gray-200 rounded-lg p-3">
+                  {type === 'retraite' ? 'Aucun reproducteur présent et non réservé.' : 'Aucun animal disponible (présent, non réservé, destiné à la vente).'}
+                </p>
+              ) : (
+                <ul className="max-h-72 overflow-y-auto space-y-1.5 border border-gray-200 rounded-lg p-1.5">
+                  {animauxIndividuels.map(a => {
+                    const actif = animalIndividuelId === a.id;
+                    return (
+                      <li key={a.id}>
+                        <button type="button" onClick={() => selectIndividuel(a)}
+                          className={`w-full flex items-center gap-3 p-2 rounded-md text-left ${actif ? 'bg-[#E8F4F6] ring-1 ring-[#0C5C6C]' : 'hover:bg-gray-50'}`}>
+                          <span className="w-10 h-10 rounded-md overflow-hidden bg-gray-100 flex-shrink-0">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            {a.photo_url && <img src={thumbUrl(a.photo_url)} alt="" className="w-full h-full object-cover" />}
+                          </span>
+                          <span className="flex-1 min-w-0">
+                            <span className="block text-sm font-semibold truncate">{a.nom || 'Sans nom'}</span>
+                            <span className="block text-xs text-gray-500 truncate">{[a.race, a.sexe === 'femelle' ? 'Femelle' : a.sexe === 'male' ? 'Mâle' : null, libelleDestination(a)].filter(Boolean).join(' · ')}</span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {!animalIndividuelId && type === 'compagnon' && (
+                <p className="text-xs text-gray-500 mt-1">Animal non enregistré dans PetsMatch : renseignez-le ci-dessous.</p>
+              )}
+            </div>
+          )}
+          <div hidden>
           </div>
 
+          {/* Animal choisi parmi les fiches : identité reprise en lecture seule (à corriger sur la fiche). */}
+          {animalIndividuelId && (type === 'compagnon' || type === 'retraite') && (
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm border border-gray-200 rounded-lg p-3">
+              {[
+                ['Espèce et race', [espece === 'Autre' ? especeAutre : espece, race].filter(Boolean).join(' · ')],
+                ['Sexe', sexeAnimal === 'femelle' ? 'Femelle' : 'Mâle'],
+                ['Naissance', dateNaissanceAnimal ? new Date(dateNaissanceAnimal).toLocaleDateString('fr-FR') : '—'],
+                ['Identification', numIdentification || '—'],
+                ['Robe', [couleurAnimal, couleurYeuxAnimal && `yeux ${couleurYeuxAnimal}`].filter(Boolean).join(' · ') || '—'],
+                ['Stérilisé(e)', sterilise ? 'Oui' : 'Non'],
+              ].map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-2 border-b border-gray-100 py-1"><dt className="text-gray-500">{k}</dt><dd className="font-medium text-right truncate">{v}</dd></div>
+              ))}
+            </dl>
+          )}
+
           {/* ── Espèce + Race ── */}
+          {!(animalIndividuelId && (type === 'compagnon' || type === 'retraite')) && (
           <div className="flex gap-3">
             <div className="flex-1">
               <label className="block text-sm font-medium text-gray-700 mb-1">Espèce</label>
@@ -1582,9 +1766,10 @@ function CreerAnnoncePageInner() {
               <datalist id="breed-list">{breeds.map(b => <option key={b} value={b} />)}</datalist>
             </div>
           </div>
+          )}
 
-          {/* ── Compagnon / Retraité ── */}
-          {(type === 'compagnon' || type === 'retraite') && (
+          {/* ── Compagnon / Retraité (animal non enregistré) ── */}
+          {(type === 'compagnon' || type === 'retraite') && !animalIndividuelId && (
             <>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">Sexe</label>
@@ -1683,6 +1868,29 @@ function CreerAnnoncePageInner() {
               <p className="text-sm text-gray-500">{modePortee ? 'Description, prix, conditions de vente et santé (reprise du carnet des chiots).' : 'Identification, santé, mère et père.'}</p>
             </div>
           {modePortee && blocInfosPortee}
+          {/* ── Retraité : placement d'un animal adulte ── */}
+          {type === 'retraite' && (
+            <div className={sCls}>
+              <p className="text-sm font-semibold text-gray-700">Placement</p>
+              {([
+                ['caractere', 'Caractère', 'Calme, joueur, attaché à l’humain…'],
+                ['ententes', 'Ententes avec les autres animaux', 'Chiens, chats, enfants…'],
+                ['conditions_vie', 'Conditions de vie recherchées', 'Jardin, présence au foyer, rythme…'],
+                ['sante', 'État de santé', 'Suivi vétérinaire, traitements en cours…'],
+                ['besoins', 'Besoins particuliers', 'Alimentation, soins, accompagnement…'],
+                ['conditions_placement', 'Conditions de placement', 'Visite, contrat, suivi après le départ…'],
+              ] as const).map(([k, l, ph]) => (
+                <div key={k}>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">{l} <span className="text-gray-400 font-normal">(optionnel)</span></label>
+                  <textarea value={retraiteInfos[k]} onChange={e => setRetraiteInfos(r => ({ ...r, [k]: e.target.value }))} rows={2}
+                    placeholder={ph} className={`${iSmCls} resize-none`} />
+                </div>
+              ))}
+              {dateNaissanceAnimal && (
+                <p className="text-xs text-gray-500">Âge : {Math.floor((Date.now() - new Date(dateNaissanceAnimal).getTime()) / (365.25 * 86400000))} ans · Stérilisé(e) : {sterilise ? 'oui' : 'non'}</p>
+              )}
+            </div>
+          )}
           {/* ── Identification légale équidé ── */}
           {espece === 'Cheval' && (
             <div className="border border-gray-200 rounded-lg p-4 space-y-3">
@@ -2047,6 +2255,30 @@ function CreerAnnoncePageInner() {
                 <textarea value={saillieConditions} onChange={e => setSaillieConditions(e.target.value)} rows={3}
                   placeholder="Ex: Droit au chiot, contrat de saillie, tests génétiques requis…" className={`${iCls} resize-none`} />
               </div>
+              {reproInfos && (
+                <dl className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-1 text-sm border border-gray-200 rounded-lg p-3">
+                  {[
+                    ['Âge', reproInfos.naissance ? `${Math.floor((Date.now() - new Date(reproInfos.naissance).getTime()) / (365.25 * 86400000))} ans` : '—'],
+                    ['Taille', reproInfos.taille ? `${reproInfos.taille} cm` : '—'],
+                    ['Poids', reproInfos.poids ? `${reproInfos.poids} kg` : '—'],
+                  ].map(([k, v]) => <div key={k} className="flex justify-between gap-2"><dt className="text-gray-500">{k}</dt><dd className="font-medium">{v}</dd></div>)}
+                  <p className="sm:col-span-3 text-[11px] text-gray-500">Repris de la fiche du reproducteur.</p>
+                </dl>
+              )}
+              {([
+                ['modalites', 'Modalités de saillie', 'Naturelle, insémination, déplacement, nombre de saillies…'],
+                ['sanitaires', 'Conditions sanitaires exigées', 'Tests, vaccins, frottis de la femelle…'],
+                ['contractuelles', 'Conditions contractuelles', 'Contrat de saillie, droit au chiot, remboursement…'],
+                ['tests_sante', 'Tests de santé du reproducteur', 'Dysplasie, tests ADN, cardiologie…'],
+                ['localisation', 'Localisation', 'Ville ou département'],
+              ] as const).map(([k, l, ph]) => (
+                <div key={k}>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{l} <span className="text-gray-400 font-normal">(optionnel)</span></label>
+                  {k === 'localisation'
+                    ? <input value={saillieInfos[k]} onChange={e => setSaillieInfos(r => ({ ...r, [k]: e.target.value }))} placeholder={ph} className={iCls} />
+                    : <textarea value={saillieInfos[k]} onChange={e => setSaillieInfos(r => ({ ...r, [k]: e.target.value }))} rows={2} placeholder={ph} className={`${iCls} resize-none`} />}
+                </div>
+              ))}
             </>
           )}
 
@@ -2234,6 +2466,7 @@ function CreerAnnoncePageInner() {
           </button>
         </form>
       </div>
+      )}
 
       {/* ── Baby edit modal ── */}
       {editingBaby && (

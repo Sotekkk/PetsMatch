@@ -55,7 +55,10 @@ interface Annonce {
   date_naissance_animal?: string;
   age_estime?: boolean;
   saillie_conditions?: string;
-  extra_data?: { conditions_vente?: string | null; modalites_reservation?: string | null } | null;
+  extra_data?: {
+    conditions_vente?: string | null; modalites_reservation?: string | null; cession?: string | null;
+    retraite?: Record<string, string> | null; saillie?: Record<string, string | null> | null;
+  } | null;
   saillie_genetique?: string;
   etalon_animal_id?: string;
   pere_animal_id?: string;
@@ -852,7 +855,7 @@ function AnnonceDetailPageInner() {
     ? { libelle: equideFormule, valeur: annonce.type_vente === 'valorisation'
         ? (annonce.prix != null && annonce.prix > 0 ? `${annonce.prix} €${prixCadence}` : 'Rémunération à convenir')
         : (annonce.prix != null && annonce.prix > 0 ? `${annonce.prix} €${prixCadence}` : 'Prix à convenir') }
-    : annonce.type_vente === 'don' ? { valeur: 'Don' }
+    : annonce.type_vente === 'don' || (annonce.type_vente === 'retraite' && annonce.extra_data?.cession === 'don') ? { valeur: 'Don' }
     : isSaillie ? (annonce.saillie_prix != null ? { libelle: 'Saillie', valeur: `${Number(annonce.saillie_prix)} €` } : null)
     : isPortee ? ((annonce.prix_min_portee != null || annonce.prix_max_portee != null) ? { valeur:
         annonce.prix_min_portee != null && annonce.prix_max_portee != null
@@ -1149,6 +1152,37 @@ function AnnonceDetailPageInner() {
           )}
 
           {/* Conditions saillie */}
+          {/* Retraité : informations de placement. */}
+          {annonce.type_vente === 'retraite' && annonce.extra_data?.retraite && Object.keys(annonce.extra_data.retraite).length > 0 && (
+            <Bloc titre="Placement">
+              <dl className="space-y-2">
+                {([['caractere', 'Caractère'], ['ententes', 'Ententes'], ['conditions_vie', 'Conditions de vie recherchées'], ['sante', 'État de santé'],
+                  ['besoins', 'Besoins particuliers'], ['conditions_placement', 'Conditions de placement']] as const)
+                  .filter(([k]) => annonce.extra_data?.retraite?.[k]).map(([k, l]) => (
+                    <div key={k}><dt className="text-sm font-semibold text-[#1F2A2E]">{l}</dt>
+                      <dd className="text-[15px] text-[#41525A] leading-relaxed whitespace-pre-wrap">{annonce.extra_data?.retraite?.[k]}</dd></div>
+                  ))}
+              </dl>
+            </Bloc>
+          )}
+          {/* Saillie : prestation et reproducteur. */}
+          {isSaillie && annonce.extra_data?.saillie && Object.values(annonce.extra_data.saillie).some(Boolean) && (
+            <Bloc titre="La prestation">
+              <dl className="space-y-2">
+                {(() => {
+                  const x = annonce.extra_data!.saillie!;
+                  const age = x.naissance ? `${Math.floor((Date.now() - new Date(x.naissance).getTime()) / (365.25 * 86400000))} ans` : null;
+                  const gabarit = [age, x.taille && `${x.taille} cm`, x.poids && `${x.poids} kg`].filter(Boolean).join(' · ');
+                  return ([['Reproducteur', gabarit], ['Modalités', x.modalites], ['Conditions sanitaires exigées', x.sanitaires],
+                    ['Conditions contractuelles', x.contractuelles], ['Tests de santé', x.tests_sante], ['Localisation', x.localisation]] as [string, string | null | undefined][])
+                    .filter(([, v]) => v).map(([l, v]) => (
+                      <div key={l}><dt className="text-sm font-semibold text-[#1F2A2E]">{l}</dt>
+                        <dd className="text-[15px] text-[#41525A] leading-relaxed whitespace-pre-wrap">{v}</dd></div>
+                    ));
+                })()}
+              </dl>
+            </Bloc>
+          )}
           {/* Annonce créée depuis une portée : conditions saisies par l'éleveur (jamais de données internes). */}
           {(annonce.extra_data?.conditions_vente || annonce.extra_data?.modalites_reservation) && (
             <Bloc titre="Conditions de vente">
