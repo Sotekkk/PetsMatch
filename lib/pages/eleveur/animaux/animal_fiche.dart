@@ -346,7 +346,11 @@ class _AnimalFichePageState extends State<AnimalFichePage> with SingleTickerProv
   String? _alerteStatut;
 
   List<Map<String, dynamic>> _mesMales = [];
-  List<Map<String, dynamic>> _mesFemelles = [];
+  List<Map<String, dynamic>> _toutesFemelles = [];
+  // Mère proposée : reproductrice active, ou retraitée après la naissance de
+  // l'animal (données anciennes) — jamais cédée (utils/reproducteurs.dart).
+  List<Map<String, dynamic>> get _mesFemelles =>
+      _toutesFemelles.where((f) => parentPossible(f, _dateNaissance)).toList();
 
   Map<String, List<String>> _allBreeds = {};
 
@@ -1139,10 +1143,19 @@ class _AnimalFichePageState extends State<AnimalFichePage> with SingleTickerProv
       final pid = User_Info.activeProfileId;
       const cols = 'id, nom, nom_pedigree, identification, race, photo_url, date_naissance';
       final males = await animauxProfil(uid, pid, cols, filtre: (q) => q.eq('sexe', 'male'));
-      final femelles = await animauxProfil(uid, pid, cols, filtre: (q) => q.eq('sexe', 'femelle'));
+      // Mère : reproductrices actives seulement (ni cédées, ni stérilisées, ni retraitées).
+      // Retraitées gardées : filtrées selon la date de naissance de l'animal (_mesFemelles).
+      List<Map<String, dynamic>> femelles;
+      try {
+        femelles = await animauxProfil(uid, pid, '$cols, statut, reproducteur, is_retraite, destination, sterilise, date_retraite',
+            filtre: (q) => q.eq('sexe', 'femelle'));
+      } catch (_) {
+        femelles = await animauxProfil(uid, pid, '$cols, statut, reproducteur, is_retraite, destination, sterilise',
+            filtre: (q) => q.eq('sexe', 'femelle'));
+      }
       if (mounted) setState(() {
         _mesMales = List<Map<String, dynamic>>.from(males);
-        _mesFemelles = List<Map<String, dynamic>>.from(femelles);
+        _toutesFemelles = List<Map<String, dynamic>>.from(femelles);
       });
     } catch (_) {}
   }

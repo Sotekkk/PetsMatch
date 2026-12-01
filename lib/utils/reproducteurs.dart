@@ -16,6 +16,19 @@ const kStatutsHorsCheptel = {
   'sorti', 'decede', 'en_attente_cession', 'cession_en_cours', 'adopte', 'transfere',
 };
 
+/// Parent possible d'un animal né le [naissance] : reproducteur actif, ou
+/// retraité APRÈS cette naissance (date_retraite, migration_date_retraite.sql)
+/// — données anciennes saisies après coup. Jamais cédé ni décédé.
+/// Miroir site : parentPossible (lib/reproducteurs.ts).
+bool parentPossible(Map<String, dynamic> a, DateTime? naissance) {
+  if (estReproducteurEligible(a)) return true;
+  if (destinationDe(a) != 'retraite' || kStatutsHorsCheptel.contains((a['statut'] ?? '').toString())) return false;
+  final r = DateTime.tryParse(a['date_retraite']?.toString() ?? '');
+  if (naissance == null || r == null) return false;
+  final n = DateTime(naissance.year, naissance.month, naissance.day);
+  return !DateTime(r.year, r.month, r.day).isBefore(n);
+}
+
 bool estReproducteurEligible(Map<String, dynamic> a) =>
     destinationDe(a) == 'reproducteur' &&
     a['sterilise'] != true &&

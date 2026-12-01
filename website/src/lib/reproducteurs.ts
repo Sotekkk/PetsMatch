@@ -13,7 +13,18 @@ import { destinationDe } from './statut-animal';
 
 export const STATUTS_HORS_CHEPTEL = ['sorti', 'decede', 'en_attente_cession', 'cession_en_cours', 'adopte', 'transfere'];
 
-type AnimalRepro = { reproducteur?: boolean | null; is_retraite?: boolean | null; destination?: string | null; sterilise?: boolean | null; statut?: string | null };
+type AnimalRepro = { reproducteur?: boolean | null; is_retraite?: boolean | null; destination?: string | null; sterilise?: boolean | null; statut?: string | null; date_retraite?: string | null };
+
+/** Parent possible d'un animal né le `naissance` (AAAA-MM-JJ) : reproducteur
+ *  actif, ou retraité APRÈS cette naissance (date_retraite,
+ *  migration_date_retraite.sql) — données anciennes saisies après coup.
+ *  Jamais cédé ni décédé. Miroir appli : parentPossible. */
+export function parentPossible(a: AnimalRepro, naissance?: string | null): boolean {
+  if (estReproducteurEligible(a)) return true;
+  if (destinationDe(a) !== 'retraite' || STATUTS_HORS_CHEPTEL.includes(a.statut ?? '')) return false;
+  const n = (naissance ?? '').slice(0, 10), r = (a.date_retraite ?? '').slice(0, 10);
+  return !!n && !!r && r >= n;
+}
 
 export function estReproducteurEligible(a: AnimalRepro): boolean {
   return destinationDe(a) === 'reproducteur' && a.sterilise !== true

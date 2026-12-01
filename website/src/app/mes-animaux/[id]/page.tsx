@@ -53,7 +53,7 @@ import EditCessionModal from '@/components/animaux/EditCessionModal';
 import LienDocument from '@/components/LienDocument';
 import { pdfCompteRendu } from '@/lib/fin-consultation';
 import ReproducteurSelect from '@/components/animaux/ReproducteurSelect';
-import { chargerReproducteurs, chargerReproducteursExterieurs, raisonNonEligible, type Reproducteur } from '@/lib/reproducteurs';
+import { chargerReproducteurs, chargerReproducteursExterieurs, parentPossible, raisonNonEligible, type Reproducteur } from '@/lib/reproducteurs';
 import ImagePrivee, { VideoPrivee, PhotoJournal } from '@/components/ImagePrivee';
 import { COLS_FORFAIT_SOUSCRIT, libelleCompteurs } from '@/lib/forfait-education';
 import { cocherTacheExercice } from '@/lib/exercice-tache';
@@ -2994,7 +2994,10 @@ function AnimalFichePageInner() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [nomElevage, setNomElevage] = useState('');
   const [adresseElevage, setAdresseElevage] = useState('');
-  const [mesFemelles, setMesFemelles] = useState<{id:string;nom:string;nom_pedigree?:string;identification?:string;race?:string;photo_url?:string;date_naissance?:string}[]>([]);
+  const [toutesFemelles, setToutesFemelles] = useState<{id:string;nom:string;nom_pedigree?:string;identification?:string;race?:string;photo_url?:string;date_naissance?:string}[]>([]);
+  // Mère proposée : reproductrice active, ou retraitée après la naissance de
+  // l'animal (données anciennes) — jamais cédée (lib/reproducteurs).
+  const mesFemelles = toutesFemelles.filter(f => parentPossible(f as Parameters<typeof parentPossible>[0], animal.date_naissance));
   const [showMerePicker, setShowMerePicker] = useState(false);
   const [mereSearch, setMereSearch] = useState('');
   const [mesMales, setMesMales] = useState<{id:string;nom:string;nom_pedigree?:string;identification?:string;race?:string;photo_url?:string;date_naissance?:string}[]>([]);
@@ -3497,7 +3500,13 @@ function AnimalFichePageInner() {
     type Parent = {id:string;nom:string;nom_pedigree?:string;identification?:string;race?:string;photo_url?:string;date_naissance?:string};
     const profil = (animal as { profile_id?: string | null }).profile_id || (ownerUid === user.uid ? activeProfileId : null);
     const cols = 'id, nom, nom_pedigree, identification, race, photo_url, date_naissance';
-    animauxProfil<Parent>(ownerUid, profil, cols, q => q.eq('sexe', 'femelle')).then(setMesFemelles).catch(() => {});
+    // Mère : reproductrices actives seulement (ni cédées, ni stérilisées, ni retraitées).
+    // Retraitées gardées : filtrées à l'affichage selon la date de naissance de l'animal.
+    animauxProfil<Parent>(ownerUid, profil,
+      `${cols}, statut, reproducteur, is_retraite, destination, sterilise, date_retraite`, q => q.eq('sexe', 'femelle'))
+      .then(setToutesFemelles)
+      .catch(() => animauxProfil<Parent>(ownerUid, profil, `${cols}, statut, reproducteur, is_retraite, destination, sterilise`, q => q.eq('sexe', 'femelle'))
+        .then(setToutesFemelles).catch(() => {}));
     animauxProfil<Parent>(ownerUid, profil, cols, q => q.eq('sexe', 'male')).then(setMesMales).catch(() => {});
   }, [user, isEleveur, ownerUid, activeProfileId, (animal as { profile_id?: string | null }).profile_id]);
 
