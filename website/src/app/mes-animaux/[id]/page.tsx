@@ -35,7 +35,7 @@ import HealthSection, { HealthPanel } from '@/components/animaux/HealthSection';
 import { SANTE_COULEURS } from '@/lib/sante-couleurs';
 import CessionModal, { type Reservation } from '@/components/animaux/CessionModal';
 import ReservationModal from '@/components/animaux/ReservationModal';
-import { estAPlacer, type AnimalStatut } from '@/lib/statut-animal';
+import { destinationsApresSterilisation, estAPlacer, messageRefusDestination, type AnimalStatut, type Destination } from '@/lib/statut-animal';
 import { uploadBlob, uploadDocument as uploadDocToStorage } from '@/lib/upload-media';
 import { resolveAcquereurProfileId } from '@/lib/acquereur-profile';
 import ImageCropModal from '@/components/ImageCropModal';
@@ -2813,6 +2813,10 @@ function AnimalFichePageInner() {
   const id = useParams<{ id?: string }>().id ?? 'ajouter';
   // Puce déjà enregistrée à la création : proposer de récupérer la fiche.
   const [verifPuce, setVerifPuce] = useState<VerifPuce | null>(null);
+  // Stérilisation d'un reproducteur (actif ou futur) : nouveau statut à confirmer.
+  const [choixSteril, setChoixSteril] = useState<{ options: { vers: Destination; label: string }[]; resolve: (d: Destination | null) => void } | null>(null);
+  const demanderStatutApresSterilisation = (options: { vers: Destination; label: string }[]) =>
+    new Promise<Destination | null>(resolve => setChoixSteril({ options, resolve }));
   const [puceVerifiee, setPuceVerifiee] = useState('');
   const { user, userData, availableProfiles } = useAuth();
   const activeProfileId = useActiveProfile();
@@ -3633,9 +3637,22 @@ function AnimalFichePageInner() {
         const declareSteril = !!animal.sterilise && !steriliseSavedRef.current
           && !!animal.sterilisation_requise && !animal.sterilisation_validee;
         const updatePayload: Record<string, unknown> = { ...payload, updated_at: new Date().toISOString() };
+        // Stérilisation enregistrée sur un reproducteur actif ou futur : il ne
+        // l'est plus — l'éleveur choisit retraité ou animal de compagnie
+        // (sinon la base bascule d'office, migration_sterilisation_reproduction.sql).
+        if (animal.sterilise === true && !steriliseSavedRef.current) {
+          const { data: dest } = await supabase.from('animaux').select('destination, reproducteur, is_retraite, sexe').eq('id', id).maybeSingle();
+          const options = dest ? destinationsApresSterilisation(dest as AnimalStatut) : [];
+          if (options.length) {
+            const choix = await demanderStatutApresSterilisation(options);
+            if (!choix) { setSaving(false); return; }
+            updatePayload.destination = choix;
+          }
+        }
         if (declareSteril) updatePayload.sterilisation_declaree_at = new Date().toISOString();
         const { error } = await supabase.from('animaux').update(updatePayload).eq('id', id);
-        if (error) throw error;
+        if (error) throw new Error(messageRefusDestination(error.message));
+        steriliseSavedRef.current = animal.sterilise === true;
         // Parents corrigés sur un petit d'une portée : mêmes parents pour toute la portée.
         const porteeId = String((animal as { portee_id?: string | null }).portee_id ?? '');
         if (porteeId && parentsSavedRef.current) {
@@ -4311,7 +4328,7 @@ function AnimalFichePageInner() {
       ['Couleur', animal.couleur ?? ''],
       ['Couleur des yeux', animal.couleur_yeux ?? ''],
       ['Identification', animal.identification ?? ''],
-      ['Stérilisé(e)', animal.sterilise ? 'Oui' : 'Non'],
+      ['Stérilisé(e)', animal.sterilise === true ? 'Oui' : animal.sterilise === false ? 'Non' : 'Non renseigné'],
       ['Passeport', animal.passeport_europeen ?? ''],
       ['Père', animal.nom_pere ?? ''],
       ['Race père', animal.race_pere ?? ''],
@@ -4439,6 +4456,32 @@ function AnimalFichePageInner() {
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-6">
+      {choixSteril && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4" role="dialog" aria-modal="true">
+          <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-4">
+            <h2 className="text-base font-bold text-[#1F2A2E]" style={{ fontFamily: 'Galey,sans-serif' }}>
+              Stérilisation de {animal.nom || 'cet animal'}
+            </h2>
+            <p className="text-sm text-gray-600">
+              Un animal stérilisé ne fait plus partie des reproducteurs actifs ni des futurs reproducteurs.
+              Il reste présent dans l&apos;élevage, avec tout son historique. Quel est son nouveau statut ?
+            </p>
+            <div className="space-y-2">
+              {choixSteril.options.map(o => (
+                <button key={o.vers} type="button"
+                  onClick={() => { choixSteril.resolve(o.vers); setChoixSteril(null); }}
+                  className="w-full py-2.5 rounded-xl text-sm font-semibold text-white bg-[#0C5C6C] hover:bg-[#094F5D]">
+                  {o.label}
+                </button>
+              ))}
+              <button type="button" onClick={() => { choixSteril.resolve(null); setChoixSteril(null); }}
+                className="w-full py-2.5 border border-gray-200 rounded-xl text-sm text-gray-600">
+                Annuler
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {verifPuce && (
         <RecuperationModal verif={verifPuce} profileId={activeProfileId || null}
           onFermer={() => setVerifPuce(null)}
@@ -4930,7 +4973,7 @@ function AnimalFichePageInner() {
                   { label:'Carte immat.', value:animal.carte_immatriculation, show: animal.espece === 'cheval' },
                   { label:'Livret', value:animal.livret_signaletique, show: animal.espece === 'cheval' },
                   { label:'Passeport', value:animal.passeport_europeen, show: animal.espece !== 'oiseau' && animal.espece !== 'cheval' },
-                  { label:'Stérilisé(e)', value:animal.sterilise===true?'Oui':'Non' },
+                  { label:'Stérilisé(e)', value:animal.sterilise===true?'Oui':animal.sterilise===false?'Non':'Non renseigné' },
                   { label:'Type de poil', value:animal.type_poil, show: showPoil },
                   { label:'Taille', value:animal.taille ? animal.taille+' cm' : undefined, show: showTaille },
                   { label:'Poids', value:animal.poids ? animal.poids+' kg' : undefined, show: animal.espece !== 'oiseau' },

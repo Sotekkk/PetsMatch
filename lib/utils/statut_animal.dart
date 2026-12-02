@@ -50,9 +50,104 @@ String libelleDestination(Map<String, dynamic> a) {
     case 'futur_reproducteur': return f ? 'Future reproductrice' : 'Futur reproducteur';
     case 'reproducteur': return f ? 'Reproductrice' : 'Reproducteur';
     case 'retraite': return f ? 'Retraitée' : 'Retraité';
-    case 'conserve': return f ? 'Conservée hors reproduction' : 'Conservé hors reproduction';
-    default: return 'Destiné à la vente';
+    case 'conserve': return 'Animal de compagnie';
+    default: return (a['portee_id'] ?? '').toString().isNotEmpty ? 'Destiné à la vente' : 'Non affecté à la reproduction';
   }
+}
+
+// ── Statut reproducteur et stérilisation ────────────────────────────────
+// Présence, statut reproducteur et stérilisation sont indépendants. Un animal
+// stérilisé ne peut être ni reproducteur actif ni futur reproducteur : la base
+// le bascule (retraité / animal de compagnie), migration_sterilisation_reproduction.sql.
+
+/// 'actif' | 'futur' | 'retraite' | 'compagnie' | 'non_affecte'
+String statutReproducteurDe(Map<String, dynamic> a) {
+  final d = destinationDe(a);
+  final steril = a['sterilise'] == true;
+  if (d == 'retraite') return 'retraite';
+  if (d == 'reproducteur') return steril ? 'retraite' : 'actif';
+  if (d == 'futur_reproducteur') return steril ? 'compagnie' : 'futur';
+  if (d == 'conserve') return 'compagnie';
+  return 'non_affecte';
+}
+
+/// Reproducteur actif présent dans l'élevage (ni futur, ni retraité, ni stérilisé).
+bool estReproducteurActif(Map<String, dynamic> a) =>
+    presenceDe(a) == 'present' && statutReproducteurDe(a) == 'actif';
+
+String libelleStatutReproducteur(Map<String, dynamic> a) {
+  final f = _f(a);
+  switch (statutReproducteurDe(a)) {
+    case 'actif': return f ? 'Reproductrice active' : 'Reproducteur actif';
+    case 'futur': return f ? 'Future reproductrice' : 'Futur reproducteur';
+    case 'retraite': return f ? 'Retraitée' : 'Retraité';
+    case 'compagnie': return 'Animal de compagnie';
+    default: return 'Non affecté à la reproduction';
+  }
+}
+
+/// 'sterilise' | 'non_sterilise' | 'non_renseigne'
+String statutSterilisationDe(Map<String, dynamic> a) {
+  if (a['sterilise'] == true) return 'sterilise';
+  if (a['sterilise'] == false) return 'non_sterilise';
+  return 'non_renseigne';
+}
+
+String libelleSterilisation(Map<String, dynamic> a) {
+  final f = _f(a);
+  switch (statutSterilisationDe(a)) {
+    case 'sterilise': return f ? 'Stérilisée' : 'Stérilisé';
+    case 'non_sterilise': return f ? 'Non stérilisée' : 'Non stérilisé';
+    default: return 'Non renseigné';
+  }
+}
+
+/// Stérilisation enregistrée : nouveaux statuts possibles (vers, libellé) ;
+/// vide = rien à confirmer.
+List<(String, String)> destinationsApresSterilisation(Map<String, dynamic> a) {
+  final f = _f(a);
+  switch (destinationDe(a)) {
+    case 'reproducteur': return [('retraite', f ? 'Retraitée' : 'Retraité'), ('conserve', 'Animal de compagnie')];
+    case 'futur_reproducteur': return const [('conserve', 'Animal de compagnie')];
+  }
+  return const [];
+}
+
+// ── Catégories de l'onglet « Présents » et compteurs d'effectifs ────────
+const kCategoriesPresents = [
+  ('tous', 'Tous les animaux présents'),
+  ('actifs', 'Reproducteurs actifs'),
+  ('futurs', 'Futurs reproducteurs'),
+  ('retraites', 'Retraités'),
+  ('compagnie', 'Animaux de compagnie'),
+  ('jeunes', 'Chiots / Jeunes animaux'),
+];
+
+/// Petit d'une portée à placer (vue « Chiots / Jeunes animaux »).
+bool estJeuneAPlacer(Map<String, dynamic> a) =>
+    (a['portee_id'] ?? '').toString().isNotEmpty && estAPlacer(a);
+
+bool dansCategorie(Map<String, dynamic> a, String c) {
+  switch (c) {
+    case 'actifs': return statutReproducteurDe(a) == 'actif';
+    case 'futurs': return statutReproducteurDe(a) == 'futur';
+    case 'retraites': return statutReproducteurDe(a) == 'retraite';
+    case 'compagnie': return statutReproducteurDe(a) == 'compagnie';
+    case 'jeunes': return estJeuneAPlacer(a);
+  }
+  return true;
+}
+
+/// Effectifs des animaux présents : sous-ensembles distincts, jamais additionnés au total.
+Map<String, int> compteursEffectifs(Iterable<Map<String, dynamic>> animaux) {
+  final out = {for (final c in kCategoriesPresents) c.$1: 0};
+  for (final a in animaux) {
+    if (presenceDe(a) != 'present') continue;
+    for (final c in kCategoriesPresents) {
+      if (dansCategorie(a, c.$1)) out[c.$1] = out[c.$1]! + 1;
+    }
+  }
+  return out;
 }
 
 String libellePresence(Map<String, dynamic> a) {
@@ -77,10 +172,18 @@ String libelleCommercial(Map<String, dynamic> a) {
 /// Changements de destination proposés depuis la destination actuelle : (vers, libellé).
 List<(String, String)> changementsDestination(Map<String, dynamic> a) {
   if (presenceDe(a) != 'present') return const [];
+  // Stérilisé : plus de retour vers la reproduction.
+  if (a['sterilise'] == true) {
+    return _changementsBruts(a).where((c) => c.$1 != 'reproducteur' && c.$1 != 'futur_reproducteur').toList();
+  }
+  return _changementsBruts(a);
+}
+
+List<(String, String)> _changementsBruts(Map<String, dynamic> a) {
   final f = _f(a);
   switch (destinationDe(a)) {
     case 'vente':
-      return const [('futur_reproducteur', 'Conserver pour la reproduction'), ('conserve', 'Conserver hors reproduction')];
+      return const [('futur_reproducteur', 'Conserver pour la reproduction'), ('conserve', 'Garder comme animal de compagnie')];
     case 'conserve':
       return [
         ('futur_reproducteur', 'Conserver pour la reproduction'),
@@ -90,11 +193,11 @@ List<(String, String)> changementsDestination(Map<String, dynamic> a) {
     case 'futur_reproducteur':
       return [
         ('reproducteur', f ? 'Valider comme reproductrice active' : 'Valider comme reproducteur actif'),
-        ('conserve', 'Conserver hors reproduction'),
+        ('conserve', 'Garder comme animal de compagnie'),
         ('vente', 'Ne plus conserver : remettre en vente'),
       ];
     case 'reproducteur':
-      return const [('retraite', 'Mettre à la retraite'), ('conserve', 'Retirer des reproducteurs (conservé)')];
+      return const [('retraite', 'Mettre à la retraite'), ('conserve', 'Retirer des reproducteurs (animal de compagnie)')];
     case 'retraite':
       return const [('reproducteur', 'Annuler la retraite')];
   }
@@ -106,5 +209,6 @@ String messageRefusDestination(Object e) {
   final m = e.toString();
   if (m.contains('NON_COMMERCIALISABLE')) return "Cet animal est réservé : annulez d'abord la réservation, ou gardez-le en vente.";
   if (m.contains('RETRAITE_NON_REPRODUCTEUR')) return 'Seul un reproducteur peut être mis à la retraite.';
+  if (m.contains('STERILISE_NON_REPRODUCTEUR')) return 'Un animal stérilisé ne peut plus être reproducteur.';
   return m;
 }

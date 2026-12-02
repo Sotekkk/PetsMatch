@@ -90,15 +90,15 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
   String _filterEspece  = 'tous';
   String _filterSexe    = 'tous';
   String _filterRace     = '';
-  late String _presentsSubTab = (widget.porteeId ?? '').isNotEmpty ? 'bebes' : 'tous'; // 'tous', 'repro', 'bebes'
+  // Catégorie de « Présents » (kCategoriesPresents) ; 'bebes' = chiots / jeunes
+  // animaux, vue par portée.
+  late String _presentsSubTab = (widget.porteeId ?? '').isNotEmpty ? 'bebes' : 'tous';
   late String _selectedPorteeId = widget.porteeId ?? ''; // '' = toutes les portées (filtre "Bébés")
   // Filtre "Bébés" : présents (défaut) ou cédés — pour retrouver une portée
   // et ses données après les départs.
   /// Onglet Cédés : tous les animaux, ou bébés regroupés par portée.
   String _cedesVue = 'tous';
   String _selectedPorteeCedeeId = '';
-  bool _filterRetraite = false;
-  bool _filterRepro    = false;
   bool _filterGestante = false;
   bool _filterChaleur  = false;
   bool _filterChaleurAVerifier = false;
@@ -272,6 +272,7 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
       final femIds = animaux
           .where((a) => a['sexe'] == 'femelle' &&
               a['sterilise'] != true &&
+              statutReproducteurDe(a) != 'retraite' &&
               !['sorti','decede'].contains(a['statut'] ?? ''))
           .map((a) => a['id'] as String)
           .toList();
@@ -548,7 +549,6 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
     if (_filterEspece != 'tous') c++;
     if (_filterSexe != 'tous')   c++;
     if (_filterRace.isNotEmpty)  c++;
-    if (_filterRetraite) c++;
     if (_filterGestante) c++;
     if (_filterChaleur)  c++;
     if (_filterChaleurAVerifier) c++;
@@ -596,8 +596,6 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
     String tmpEspece  = _filterEspece;
     String tmpSexe    = _filterSexe;
     String tmpRace    = _filterRace;
-    bool tmpRetraite  = _filterRetraite;
-    bool tmpRepro     = _filterRepro;
     bool tmpGestante  = _filterGestante;
     bool tmpChaleur   = _filterChaleur;
     bool tmpChaleurAVerifier = _filterChaleurAVerifier;
@@ -611,7 +609,6 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) {
           void apply({String? espece, String? sexe, String? race,
-                     bool toggleRetraite = false, bool toggleRepro = false,
                      bool toggleGestante = false, bool toggleChaleur = false, bool toggleChaleurAVerifier = false,
                      String? reservation}) {
             setSheet(() {
@@ -622,8 +619,6 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
               }
               if (sexe != null) tmpSexe = sexe;
               if (race != null) tmpRace = (tmpRace == race) ? '' : race;
-              if (toggleRetraite) tmpRetraite = !tmpRetraite;
-              if (toggleRepro)    tmpRepro    = !tmpRepro;
               if (toggleGestante) tmpGestante = !tmpGestante;
               if (toggleChaleur)  tmpChaleur  = !tmpChaleur;
               if (toggleChaleurAVerifier) tmpChaleurAVerifier = !tmpChaleurAVerifier;
@@ -633,8 +628,6 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
               _filterEspece   = tmpEspece;
               _filterSexe     = tmpSexe;
               _filterRace     = tmpRace;
-              _filterRetraite = tmpRetraite;
-              _filterRepro    = tmpRepro;
               _filterGestante = tmpGestante;
               _filterChaleur  = tmpChaleur;
               _filterChaleurAVerifier = tmpChaleurAVerifier;
@@ -663,14 +656,14 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
                         fontSize: 17, color: Color(0xFF1F2A2E))),
                 const Spacer(),
                 if (tmpEspece != 'tous' || tmpSexe != 'tous' || tmpRace.isNotEmpty ||
-                    tmpRetraite || tmpGestante || tmpChaleur || tmpReservation != 'tous')
+                    tmpGestante || tmpChaleur || tmpReservation != 'tous')
                   TextButton(
                     onPressed: () {
                       setSheet(() { tmpEspece = 'tous'; tmpSexe = 'tous'; tmpRace = '';
-                        tmpRetraite = false; tmpRepro = false; tmpGestante = false; tmpChaleur = false;
+                        tmpGestante = false; tmpChaleur = false;
                         tmpReservation = 'tous'; });
                       setState(() { _filterEspece = 'tous'; _filterSexe = 'tous'; _filterRace = '';
-                        _filterRetraite = false; _filterRepro = false; _filterGestante = false; _filterChaleur = false; _filterChaleurAVerifier = false;
+                        _filterGestante = false; _filterChaleur = false; _filterChaleurAVerifier = false;
                         _filterReservation = 'tous'; });
                     },
                     style: TextButton.styleFrom(padding: EdgeInsets.zero),
@@ -761,7 +754,6 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
               const SizedBox(height: 10),
               Wrap(spacing: 8, runSpacing: 8, children: [
                 for (final item in [
-                  ('Retraités',   tmpRetraite, const Color(0xFFB45309), () => apply(toggleRetraite: true)),
                   ('Gestantes',   tmpGestante, _green,                  () => apply(toggleGestante: true)),
                   ('En chaleur',  tmpChaleur,  const Color(0xFFDB2777), () => apply(toggleChaleur: true)),
                   ('Chaleurs à vérifier', tmpChaleurAVerifier, const Color(0xFFD97706), () => apply(toggleChaleurAVerifier: true)),
@@ -1197,6 +1189,12 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
     return true;
   }
 
+  /// Compteurs : présents, reproducteurs actifs, futurs, retraités, compagnie, jeunes.
+  Map<String, int> get _effectifs => compteursEffectifs(_animauxData.where((d) {
+        final statut = d['statut'] as String? ?? '';
+        return _currentOwnerIds.contains(d['id'] as String? ?? '') && statut != 'decede' && statut != 'sorti';
+      }));
+
   /// Animaux présents (onglet) selon la catégorie et les filtres.
   List<Map<String, dynamic>> _presentsDocs() {
     if (_presentsSubTab == 'bebes') {
@@ -1216,12 +1214,12 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
       // exclut aussi sorti/décédé d'après le statut de l'animal lui-même.
       if (!_currentOwnerIds.contains(aid)) return false;
       if (statut == 'decede' || statut == 'sorti') return false;
-      if (_filterRetraite && d['is_retraite'] != true) return false;
       return _filtresCommuns(d);
     }).toList()
       ..sort((a, b) => (a['nom'] ?? '').toString().compareTo((b['nom'] ?? '').toString()));
-    // Reproducteurs : marquage existant uniquement (jamais déduit du sexe ou de l'âge)
-    return _presentsSubTab == 'repro' ? base.where((d) => d['reproducteur'] == true).toList() : base;
+    // Catégorie (utils/statut_animal.dart) : les reproducteurs actifs excluent
+    // retraités, stérilisés, futurs reproducteurs et animaux de compagnie.
+    return base.where((d) => dansCategorie(d, _presentsSubTab)).toList();
   }
 
   /// Portées (bébés) triées par date de naissance décroissante.
@@ -1257,7 +1255,11 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
       _barre(filtres: _presentsFilterCount, menus: [
         _dropdown<String>(
           label: 'Catégorie', value: _presentsSubTab,
-          items: const [('tous', 'Tous les animaux'), ('repro', 'Reproducteurs'), ('bebes', 'Bébés')],
+          // Effectifs distincts des animaux présents (avant recherche et filtres).
+          items: [
+            for (final c in kCategoriesPresents)
+              (c.$1 == 'jeunes' ? 'bebes' : c.$1, '${c.$2} (${_effectifs[c.$1] ?? 0})'),
+          ],
           onChanged: (v) => setState(() { _presentsSubTab = v; _selectedPorteeId = ''; }),
         ),
         if (_presentsSubTab == 'bebes' && groupes.isNotEmpty)
@@ -1301,7 +1303,7 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
   void _resetPresents() => setState(() {
     _searchController.clear(); _search = '';
     _filterEspece = 'tous'; _filterSexe = 'tous'; _filterRace = ''; _filterReservation = 'tous';
-    _filterRetraite = false; _filterRepro = false; _filterGestante = false; _filterChaleur = false; _filterChaleurAVerifier = false;
+    _filterGestante = false; _filterChaleur = false; _filterChaleurAVerifier = false;
   });
 
   /// Carte d'un animal présent (actions selon les droits).
@@ -1370,8 +1372,9 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
       if (_rechercheOuFiltre) {
         return _etatVide('Aucun animal ne correspond', 'Modifiez la recherche ou les filtres.', onReset: _resetPresents);
       }
-      return _presentsSubTab == 'repro'
-          ? _etatVide('Aucun reproducteur', 'Ouvrez le menu d’un animal pour le marquer comme reproducteur.')
+      return _presentsSubTab != 'tous' && _presentsSubTab != 'bebes'
+          ? _etatVide('Aucun animal : ${kCategoriesPresents.firstWhere((c) => c.$1 == _presentsSubTab).$2.toLowerCase()}',
+              'Le statut reproducteur se change depuis le menu de chaque animal.')
           : bebes
               ? _etatVide('Aucun bébé présent', 'Les portées déjà parties se retrouvent dans Cédés › Bébés.')
               : _peut('write_animaux')
@@ -2104,8 +2107,13 @@ class _AnimalCard extends StatelessWidget {
     ].join(' · ');
     final ligne2 = ident.isNotEmpty ? 'Puce $ident' : 'Identification non renseignée';
     final reperes = <(String, Color)>[
-      if (estDansReproducteurs(data))
-        (libelleDestination(data), destinationDe(data) == 'retraite' ? const Color(0xFFB45309) : const Color(0xFF0C5C6C))
+      // Statut reproducteur (actif, futur, retraité, animal de compagnie).
+      if (statutReproducteurDe(data) != 'non_affecte')
+        (libelleStatutReproducteur(data), switch (statutReproducteurDe(data)) {
+          'retraite' => const Color(0xFFB45309),
+          'compagnie' => const Color(0xFF4B5A60),
+          _ => const Color(0xFF0C5C6C),
+        })
       else if (!estAPlacer(data))
         (libelleDestination(data), const Color(0xFF4B5A60)),
       if (reproducteur && reproPublic) ('Profil public', const Color(0xFF0C5C6C)),

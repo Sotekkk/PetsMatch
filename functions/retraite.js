@@ -103,10 +103,12 @@ exports.sendRetraiteReminders = functions
         const todayStr = `${y}-${mo}-${d}`;
         let sent = 0;
 
-        // Femelles actives, non stérilisées, avec date de naissance
+        // Reproductrices actives ou futures, non stérilisées, avec date de
+        // naissance — déjà retraitées ou hors reproduction : pas de rappel.
         const animaux = await supabaseSelect("animaux",
             "sexe=eq.femelle" +
             "&sterilise=eq.false" +
+            "&destination=in.(reproducteur,futur_reproducteur)" +
             "&statut=not.in.(sorti,decede,patient_clinique)" +
             "&date_naissance=not.is.null");
 

@@ -270,6 +270,9 @@ class _AnimalFichePageState extends State<AnimalFichePage> with SingleTickerProv
   final _especeAutreCtrl = TextEditingController();
   String _sexe = 'male';
   bool _sterilise = false;
+  /// Valeur enregistrée : une stérilisation nouvellement cochée d'un
+  /// reproducteur demande son nouveau statut (retraité / animal de compagnie).
+  bool _steriliseInitial = false;
   String? _typePoil;
   int? _intervalleChaleursCustom;
 
@@ -315,7 +318,7 @@ class _AnimalFichePageState extends State<AnimalFichePage> with SingleTickerProv
     if (id == null) return;
     try {
       final r = await Supabase.instance.client.from('animaux').update({'destination': vers}).eq('id', id)
-          .select('destination, reproducteur, is_retraite, portee_id, sexe').maybeSingle();
+          .select('destination, reproducteur, is_retraite, portee_id, sexe, sterilise').maybeSingle();
       if (r != null && mounted) {
         setState(() { _destinationData = Map<String, dynamic>.from(r); _isRetraite = r['is_retraite'] == true; });
       }
@@ -1252,10 +1255,11 @@ class _AnimalFichePageState extends State<AnimalFichePage> with SingleTickerProv
     _sexe = d['sexe'] ?? 'male';
     _intervalleChaleursCustom = d['intervalle_chaleurs_jours'] as int?;
     _sterilise = d['sterilise'] ?? false;
+    _steriliseInitial = _sterilise;
     _isRetraite = d['is_retraite'] ?? false;
     _destinationData = {
       'destination': d['destination'], 'reproducteur': d['reproducteur'], 'is_retraite': d['is_retraite'],
-      'portee_id': d['portee_id'], 'sexe': d['sexe'], 'statut': d['statut'],
+      'portee_id': d['portee_id'], 'sexe': d['sexe'], 'statut': d['statut'], 'sterilise': d['sterilise'],
     };
     _typePoil = d['type_poil'] as String?;
     _pedigree = d['pedigree'] ?? false;
@@ -1391,6 +1395,28 @@ class _AnimalFichePageState extends State<AnimalFichePage> with SingleTickerProv
 
   String _puceVerifiee = '';
 
+  /// Nouveau statut d'un reproducteur stérilisé (null = annulé).
+  Future<String?> _demanderStatutApresSterilisation(List<(String, String)> options) => showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Stérilisation de ${_nomCtrl.text.trim().isEmpty ? 'cet animal' : _nomCtrl.text.trim()}',
+              style: const TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700, fontSize: 16)),
+          content: const Text(
+              'Un animal stérilisé ne fait plus partie des reproducteurs actifs ni des futurs reproducteurs. '
+              'Il reste présent dans l\'élevage, avec tout son historique. Quel est son nouveau statut ?',
+              style: TextStyle(fontFamily: 'Galey', fontSize: 13)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
+            for (final o in options)
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, o.$1),
+                style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0C5C6C)),
+                child: Text(o.$2, style: const TextStyle(fontFamily: 'Galey')),
+              ),
+          ],
+        ),
+      );
+
   Future<void> _save() async {
     if (_nomCtrl.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Veuillez saisir un nom')));
@@ -1423,6 +1449,17 @@ class _AnimalFichePageState extends State<AnimalFichePage> with SingleTickerProv
           return;
         }
       } catch (_) {}
+    }
+    // Stérilisation enregistrée sur un reproducteur actif ou futur : il ne
+    // l'est plus — l'éleveur choisit son nouveau statut (sinon la base bascule
+    // d'office, migration_sterilisation_reproduction.sql).
+    String? destinationApresSteril;
+    if (widget.animalId != null && _sterilise && !_steriliseInitial) {
+      final options = destinationsApresSterilisation({..._destinationData, 'sexe': _sexe});
+      if (options.isNotEmpty) {
+        destinationApresSteril = await _demanderStatutApresSterilisation(options);
+        if (destinationApresSteril == null) return;
+      }
     }
     setState(() => _saving = true);
     try {
@@ -1501,9 +1538,16 @@ class _AnimalFichePageState extends State<AnimalFichePage> with SingleTickerProv
         'circonstances_deces': _statut == 'decede' && _circonstancesDecesCtrl.text.trim().isNotEmpty ? _circonstancesDecesCtrl.text.trim() : null,
         'updated_at':          DateTime.now().toUtc().toIso8601String(),
         'is_association':      widget.isAssociation,
+        if (destinationApresSteril != null) 'destination': destinationApresSteril,
       };
 
       await _supa.from('animaux').upsert(data);
+      _steriliseInitial = _sterilise;
+      if (destinationApresSteril != null) {
+        _destinationData = {..._destinationData, 'sterilise': true, 'destination': destinationApresSteril,
+          'reproducteur': destinationApresSteril == 'retraite', 'is_retraite': destinationApresSteril == 'retraite'};
+        _isRetraite = destinationApresSteril == 'retraite';
+      }
       // Parents corrigés sur un petit d'une portée : reportés sur ses frères et
       // sœurs (même portée = mêmes parents). Seuls les champs modifiés.
       if (_porteeIdFiche.isNotEmpty && _parentsAvant.isNotEmpty) {

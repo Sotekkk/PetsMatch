@@ -11,7 +11,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth-context';
 import { usePlan } from '@/lib/use-plan';
 import { thumbUrl } from '@/lib/upload-media';
-import { changementsDestination, estAPlacer, estDansReproducteurs, libelleDestination, messageRefusDestination, type Destination } from '@/lib/statut-animal';
+import { CATEGORIES_PRESENTS, changementsDestination, compteursEffectifs, dansCategorie, estAPlacer, libelleDestination, libelleStatutReproducteur, messageRefusDestination, statutReproducteurDe, type CategoriePresents, type Destination } from '@/lib/statut-animal';
 import CessionModal, { type Reservation } from '@/components/animaux/CessionModal';
 import SuiviCessionsTab from '@/components/animaux/SuiviCessionsTab';
 import ContactAcquereurButton from '@/components/animaux/ContactAcquereurButton';
@@ -116,6 +116,11 @@ function PhotoAnimal({ src, alt, ajouterHref }: { src?: string; alt: string; ajo
   );
 }
 
+/** Sous-onglet de « Présents » : catégorie, « bebes » pour les chiots / jeunes (vue par portée). */
+type SousOngletPresents = Exclude<CategoriePresents, 'jeunes'> | 'bebes';
+const categorieDe = (s: SousOngletPresents): CategoriePresents => s === 'bebes' ? 'jeunes' : s;
+const sousOngletDe = (c: CategoriePresents): SousOngletPresents => c === 'jeunes' ? 'bebes' : c;
+
 function AnimalCard({ a, tab, isBebe = false, reproducteur = false, reproPublic = false, chaleurFlag = false, chaleurAVerifierFlag = false, gestanteFlag = false, selectMode = false, selected = false, peutModifier = false, onOuvrir, onDelete, onDestination, onToggleReproPublic, onSelect, onCeder, onTransferer }: {
   a: Animal; tab: 'presents' | 'anciens' | 'decedes';
   /** Chiot d'une portée (vue Bébés) : statut « Disponible » au lieu de « Présent ». */
@@ -149,8 +154,12 @@ function AnimalCard({ a, tab, isBebe = false, reproducteur = false, reproPublic 
   const ligne1 = [isMale ? 'Mâle' : isFemale ? 'Femelle' : null, a.race || speciesLabel(a.espece ?? '')].filter(Boolean).join(' · ');
   const ligne2 = a.identification ? `Puce ${a.identification}` : 'Identification non renseignée';
   const reperes = [
-    estDansReproducteurs(a) && { t: libelleDestination(a), c: a.destination === 'retraite' || a.is_retraite ? '#B45309' : '#0C5C6C' },
-    !estDansReproducteurs(a) && !estAPlacer(a) && { t: libelleDestination(a), c: '#4B5A60' },
+    // Statut reproducteur (actif, futur, retraité, animal de compagnie).
+    statutReproducteurDe(a) !== 'non_affecte' && {
+      t: libelleStatutReproducteur(a),
+      c: statutReproducteurDe(a) === 'retraite' ? '#B45309' : statutReproducteurDe(a) === 'compagnie' ? '#4B5A60' : '#0C5C6C',
+    },
+    statutReproducteurDe(a) === 'non_affecte' && !estAPlacer(a) && { t: libelleDestination(a), c: '#4B5A60' },
     reproducteur && reproPublic && { t: 'Profil public', c: '#0C5C6C' },
     gestanteFlag && { t: 'Gestante', c: '#6E9E57' },
     chaleurFlag && { t: 'En chaleur', c: '#DB2777' },
@@ -282,8 +291,12 @@ function MesAnimauxPageInner() {
       : tabParam === 'decedes' ? 'decedes'
       : 'presents';
   const initialSub = searchParams.get('sub');
-  const initialSubTab: 'tous' | 'repro' | 'bebes' =
-    initialSub === 'repro' || initialSub === 'bebes' ? initialSub : 'tous';
+  // Catégorie de l'onglet Présents (lib/statut-animal) ; « bebes » = chiots /
+  // jeunes animaux. Ancien lien ?sub=repro → reproducteurs actifs.
+  const initialSubTab: SousOngletPresents =
+    initialSub === 'repro' ? 'actifs'
+      : initialSub === 'bebes' || ['actifs', 'futurs', 'retraites', 'compagnie'].includes(initialSub ?? '') ? initialSub as SousOngletPresents
+      : 'tous';
   const initialPortee = searchParams.get('portee') ?? '';
   const initialCedesSub: 'tous' | 'bebes' = searchParams.get('cedes') === 'bebes' ? 'bebes' : 'tous';
 
@@ -312,7 +325,7 @@ function MesAnimauxPageInner() {
   const [invitesCopro, setInvitesCopro] = useState<{ animal_id: string; nom: string }[]>([]);
   const [nomElevage, setNomElevage] = useState('');
   const [adresseElevage, setAdresseElevage] = useState('');
-  const [presentsSubTab, setPresentsSubTab] = useState<'tous' | 'repro' | 'bebes'>(initialSubTab);
+  const [presentsSubTab, setPresentsSubTab] = useState<SousOngletPresents>(initialSubTab);
   // Portée sélectionnée dans le filtre "Bébés" — '' = toutes les portées.
   const [selectedPortee, setSelectedPortee] = useState(initialPortee);
   // Onglet Cédés : tous les animaux, ou bébés cédés regroupés par portée
@@ -341,8 +354,6 @@ function MesAnimauxPageInner() {
   const [filtreEspece, setFiltreEspece] = useState('tous');
   const [filtreSexe, setFiltreSexe] = useState('tous');
   const [filtreRace, setFiltreRace] = useState('');
-  const [filtreRetraite, setFiltreRetraite] = useState(false);
-  const [filtreRepro, setFiltreRepro] = useState(false);
   const [filtreGestante, setFiltreGestante] = useState(false);
   const [filtreChaleur, setFiltreChaleur] = useState(false);
   const [filtreChaleurAVerifier, setFiltreChaleurAVerifier] = useState(false);
@@ -390,7 +401,7 @@ function MesAnimauxPageInner() {
       if (raw) {
         const e = JSON.parse(raw);
         setSearch(e.search ?? ''); setFiltreEspece(e.espece ?? 'tous'); setFiltreSexe(e.sexe ?? 'tous');
-        setFiltreRace(e.race ?? ''); setFiltreRetraite(!!e.retraite); setFiltreGestante(!!e.gestante);
+        setFiltreRace(e.race ?? ''); setFiltreGestante(!!e.gestante);
         setFiltreChaleur(!!e.chaleur); setFiltreChaleurAVerifier(!!e.chaleurAVerifier); setFiltreReservation(e.reservation ?? 'tous');
         setAnciensEspece(e.anciensEspece ?? 'tous'); setDecedesEspece(e.decedesEspece ?? 'tous');
         if (typeof e.scrollY === 'number') scrollARestaurer.current = e.scrollY;
@@ -403,10 +414,10 @@ function MesAnimauxPageInner() {
     try {
       const prev = JSON.parse(sessionStorage.getItem(CLE_ETAT) ?? '{}');
       sessionStorage.setItem(CLE_ETAT, JSON.stringify({ ...prev, search, espece: filtreEspece, sexe: filtreSexe, race: filtreRace,
-        retraite: filtreRetraite, gestante: filtreGestante, chaleur: filtreChaleur, chaleurAVerifier: filtreChaleurAVerifier, reservation: filtreReservation,
+        gestante: filtreGestante, chaleur: filtreChaleur, chaleurAVerifier: filtreChaleurAVerifier, reservation: filtreReservation,
         anciensEspece, decedesEspece }));
     } catch { /* */ }
-  }, [search, filtreEspece, filtreSexe, filtreRace, filtreRetraite, filtreGestante, filtreChaleur, filtreChaleurAVerifier, filtreReservation, anciensEspece, decedesEspece]);
+  }, [search, filtreEspece, filtreSexe, filtreRace, filtreGestante, filtreChaleur, filtreChaleurAVerifier, filtreReservation, anciensEspece, decedesEspece]);
   function memoriserPosition() {
     try {
       const prev = JSON.parse(sessionStorage.getItem(CLE_ETAT) ?? '{}');
@@ -556,9 +567,10 @@ function MesAnimauxPageInner() {
       if (!cancelled) { setAnimaux(merged); setCessionEnAttente(currentIds); setFetching(false); }
 
       // Calcul flags chaleurs et gestante pour les femelles présentes —
-      // stérilisées exclues : plus de cycle à suivre (miroir appli).
+      // stérilisées et retraitées exclues : plus de cycle à suivre (miroir appli).
       const femIds = merged
-        .filter((a: Animal) => (a.sexe ?? '').startsWith('f') && a.sterilise !== true && a.statut !== 'sorti' && a.statut !== 'decede')
+        .filter((a: Animal) => (a.sexe ?? '').startsWith('f') && a.sterilise !== true && statutReproducteurDe(a) !== 'retraite'
+          && a.statut !== 'sorti' && a.statut !== 'decede')
         .map((a: Animal) => a.id);
 
       if (femIds.length === 0) return;
@@ -717,6 +729,8 @@ function MesAnimauxPageInner() {
   // registre ne clôture pas toujours cette ligne, l'animal ne doit pour
   // autant pas rester visible dans Présents.
   const presents = animaux.filter(a => cessionEnAttente.has(a.id) && a.statut !== 'decede' && a.statut !== 'sorti');
+  // Compteurs : présents, reproducteurs actifs, futurs, retraités, compagnie, jeunes.
+  const effectifs = compteursEffectifs(presents);
   const anciens  = animaux.filter(a => a.statut === 'sorti');
   const decedes  = animaux.filter(a => a.statut === 'decede');
 
@@ -741,8 +755,6 @@ function MesAnimauxPageInner() {
       if (filtreSexe === 'femelle' && !s.startsWith('f')) return false;
     }
     if (filtreRace && a.race !== filtreRace) return false;
-    if (filtreRetraite && !a.is_retraite) return false;
-    if (filtreRepro && !a.reproducteur) return false;
     if (filtreGestante && !gestanteFlags[a.id]) return false;
     if (filtreChaleur && !chaleurFlags[a.id]) return false;
     if (filtreChaleurAVerifier && !chaleurAVerifierFlags[a.id]) return false;
@@ -780,7 +792,7 @@ function MesAnimauxPageInner() {
 
   const activeFilterCount = tab === 'presents'
     ? (filtreEspece !== 'tous' ? 1 : 0) + (filtreSexe !== 'tous' ? 1 : 0) + (filtreRace ? 1 : 0) +
-      (filtreRetraite ? 1 : 0) + (filtreGestante ? 1 : 0) + (filtreChaleur ? 1 : 0) + (filtreChaleurAVerifier ? 1 : 0) +
+      (filtreGestante ? 1 : 0) + (filtreChaleur ? 1 : 0) + (filtreChaleurAVerifier ? 1 : 0) +
       (filtreReservation !== 'tous' ? 1 : 0)
     : tab === 'decedes'
     ? (decedesEspece !== 'tous' ? 1 : 0)
@@ -821,9 +833,9 @@ function MesAnimauxPageInner() {
 
   // Sub-tab filtering (presents only)
   const presentsForSubTab = (() => {
-    if (presentsSubTab === 'repro') return filteredPresents.filter(a => a.reproducteur === true);
     if (presentsSubTab === 'bebes') return filteredBebes.filter(a => !!a.portee_id && estAPlacer(a));
-    return filteredPresents;
+    // Reproducteurs actifs : ni retraités, ni stérilisés, ni futurs, ni animaux de compagnie.
+    return filteredPresents.filter(a => dansCategorie(a, categorieDe(presentsSubTab)));
   })();
 
   const currentList = tab === 'presents' ? presentsForSubTab : tab === 'decedes' ? filteredDecedes : filteredAnciens;
@@ -855,7 +867,7 @@ function MesAnimauxPageInner() {
   function resetFilters() {
     if (tab === 'presents') {
       setFiltreEspece('tous'); setFiltreSexe('tous'); setFiltreRace('');
-      setFiltreRetraite(false); setFiltreRepro(false); setFiltreGestante(false); setFiltreChaleur(false); setFiltreChaleurAVerifier(false);
+      setFiltreGestante(false); setFiltreChaleur(false); setFiltreChaleurAVerifier(false);
       setFiltreReservation('tous');
     } else if (tab === 'decedes') {
       setDecedesEspece('tous');
@@ -981,11 +993,12 @@ function MesAnimauxPageInner() {
         <div className="flex gap-2 flex-wrap">
           {tab === 'presents' && isEleveur && (
             <select value={presentsSubTab} aria-label="Catégorie"
-              onChange={e => { setPresentsSubTab(e.target.value as 'tous' | 'repro' | 'bebes'); setSelectedPortee(''); setSelectMode(false); setSelectedIds(new Set()); }}
+              onChange={e => { setPresentsSubTab(e.target.value as SousOngletPresents); setSelectedPortee(''); setSelectMode(false); setSelectedIds(new Set()); }}
               className="h-10 flex-1 sm:flex-none rounded-lg border border-gray-300 bg-white px-3 text-sm text-[#1F2A2E] focus:outline-none focus:border-[#0C5C6C]">
-              <option value="tous">Tous les animaux</option>
-              <option value="repro">Reproducteurs</option>
-              <option value="bebes">Bébés</option>
+              {/* Effectifs distincts des animaux présents (avant recherche et filtres). */}
+              {CATEGORIES_PRESENTS.map(c => (
+                <option key={c.value} value={sousOngletDe(c.value)}>{c.label} ({effectifs[c.value]})</option>
+              ))}
             </select>
           )}
           {tab === 'anciens' && (
@@ -1059,9 +1072,6 @@ function MesAnimauxPageInner() {
           </div>
           {tab === 'presents' && (
             <div className="flex flex-wrap gap-x-5 gap-y-2 mt-3 text-sm text-[#1F2A2E]">
-              {isEleveur && (
-                <label className="flex items-center gap-2"><input type="checkbox" checked={filtreRetraite} onChange={e => setFiltreRetraite(e.target.checked)} className="accent-[#0C5C6C] w-4 h-4" />Retraités</label>
-              )}
               <label className="flex items-center gap-2"><input type="checkbox" checked={filtreGestante} onChange={e => setFiltreGestante(e.target.checked)} className="accent-[#0C5C6C] w-4 h-4" />Gestantes</label>
               <label className="flex items-center gap-2"><input type="checkbox" checked={filtreChaleur} onChange={e => setFiltreChaleur(e.target.checked)} className="accent-[#0C5C6C] w-4 h-4" />En chaleur</label>
               <label className="flex items-center gap-2"><input type="checkbox" checked={filtreChaleurAVerifier} onChange={e => setFiltreChaleurAVerifier(e.target.checked)} className="accent-[#0C5C6C] w-4 h-4" />Chaleurs à vérifier</label>
@@ -1082,7 +1092,8 @@ function MesAnimauxPageInner() {
         <div className="text-center py-16 px-4 bg-white border border-dashed border-gray-300 rounded-lg">
           <p className="text-[15px] font-semibold text-[#1F2A2E]">
             {searchLower || activeFilterCount > 0 ? 'Aucun animal ne correspond'
-              : tab === 'presents' && presentsSubTab === 'repro' ? 'Aucun reproducteur'
+              : tab === 'presents' && presentsSubTab !== 'tous' && presentsSubTab !== 'bebes'
+                ? `Aucun animal : ${CATEGORIES_PRESENTS.find(c => c.value === categorieDe(presentsSubTab))?.label.toLowerCase()}`
               : vueBebes ? (bebesVue === 'presents' ? 'Aucun bébé présent' : 'Aucun bébé cédé')
               : tab === 'presents' ? 'Aucun animal présent'
               : tab === 'decedes' ? 'Aucun animal décédé'
@@ -1090,7 +1101,7 @@ function MesAnimauxPageInner() {
           </p>
           <p className="text-sm text-gray-500 mt-1">
             {searchLower || activeFilterCount > 0 ? 'Modifiez la recherche ou les filtres.'
-              : tab === 'presents' && presentsSubTab === 'repro' ? 'Ouvrez le menu d’un animal pour le marquer comme reproducteur.'
+              : tab === 'presents' && presentsSubTab !== 'tous' && presentsSubTab !== 'bebes' ? 'Le statut reproducteur se change depuis le menu de chaque animal.'
               : vueBebes && bebesVue === 'presents' ? 'Les portées déjà parties se retrouvent dans Cédés › Bébés.'
               : tab === 'presents' && animaux.length === 0 ? 'Ajoutez votre premier animal.' : ''}
           </p>

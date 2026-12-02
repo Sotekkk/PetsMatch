@@ -15,6 +15,7 @@ export interface AnimalStatut {
   is_retraite?: boolean | null;
   portee_id?: string | null;
   sexe?: string | null;
+  sterilise?: boolean | null;
 }
 
 const DESTINATIONS: Destination[] = ['vente', 'futur_reproducteur', 'reproducteur', 'retraite', 'conserve'];
@@ -56,9 +57,107 @@ export function libelleDestination(a: AnimalStatut): string {
     case 'futur_reproducteur': return f ? 'Future reproductrice' : 'Futur reproducteur';
     case 'reproducteur': return f ? 'Reproductrice' : 'Reproducteur';
     case 'retraite': return f ? 'Retraitée' : 'Retraité';
-    case 'conserve': return f ? 'Conservée hors reproduction' : 'Conservé hors reproduction';
-    default: return 'Destiné à la vente';
+    case 'conserve': return 'Animal de compagnie';
+    default: return a.portee_id ? 'Destiné à la vente' : 'Non affecté à la reproduction';
   }
+}
+
+// ── Statut reproducteur et stérilisation ────────────────────────────────
+// Présence, statut reproducteur et stérilisation sont indépendants. Un animal
+// stérilisé ne peut être ni reproducteur actif ni futur reproducteur : la base
+// le bascule (retraité / animal de compagnie), migration_sterilisation_reproduction.sql.
+
+export type StatutReproducteur = 'actif' | 'futur' | 'retraite' | 'compagnie' | 'non_affecte';
+
+export function statutReproducteurDe(a: AnimalStatut): StatutReproducteur {
+  const d = destinationDe(a);
+  if (d === 'retraite') return 'retraite';
+  if (d === 'reproducteur') return a.sterilise === true ? 'retraite' : 'actif';
+  if (d === 'futur_reproducteur') return a.sterilise === true ? 'compagnie' : 'futur';
+  if (d === 'conserve') return 'compagnie';
+  return 'non_affecte';
+}
+
+/** Reproducteur actif présent dans l'élevage (ni futur, ni retraité, ni stérilisé). */
+export const estReproducteurActif = (a: AnimalStatut) => presenceDe(a) === 'present' && statutReproducteurDe(a) === 'actif';
+
+export function libelleStatutReproducteur(a: AnimalStatut): string {
+  const f = fem(a);
+  switch (statutReproducteurDe(a)) {
+    case 'actif': return f ? 'Reproductrice active' : 'Reproducteur actif';
+    case 'futur': return f ? 'Future reproductrice' : 'Futur reproducteur';
+    case 'retraite': return f ? 'Retraitée' : 'Retraité';
+    case 'compagnie': return 'Animal de compagnie';
+    default: return 'Non affecté à la reproduction';
+  }
+}
+
+export type StatutSterilisation = 'sterilise' | 'non_sterilise' | 'non_renseigne';
+
+export function statutSterilisationDe(a: AnimalStatut): StatutSterilisation {
+  if (a.sterilise === true) return 'sterilise';
+  if (a.sterilise === false) return 'non_sterilise';
+  return 'non_renseigne';
+}
+
+export function libelleSterilisation(a: AnimalStatut): string {
+  const f = fem(a);
+  switch (statutSterilisationDe(a)) {
+    case 'sterilise': return f ? 'Stérilisée' : 'Stérilisé';
+    case 'non_sterilise': return f ? 'Non stérilisée' : 'Non stérilisé';
+    default: return 'Non renseigné';
+  }
+}
+
+/** Stérilisation enregistrée : nouveaux statuts possibles (vide = rien à confirmer). */
+export function destinationsApresSterilisation(a: AnimalStatut): { vers: Destination; label: string }[] {
+  const f = fem(a);
+  switch (destinationDe(a)) {
+    case 'reproducteur': return [
+      { vers: 'retraite', label: f ? 'Retraitée' : 'Retraité' },
+      { vers: 'conserve', label: 'Animal de compagnie' },
+    ];
+    case 'futur_reproducteur': return [{ vers: 'conserve', label: 'Animal de compagnie' }];
+    default: return [];
+  }
+}
+
+// ── Catégories de l'onglet « Présents » et compteurs d'effectifs ────────
+export type CategoriePresents = 'tous' | 'actifs' | 'futurs' | 'retraites' | 'compagnie' | 'jeunes';
+
+export const CATEGORIES_PRESENTS: { value: CategoriePresents; label: string }[] = [
+  { value: 'tous', label: 'Tous les animaux présents' },
+  { value: 'actifs', label: 'Reproducteurs actifs' },
+  { value: 'futurs', label: 'Futurs reproducteurs' },
+  { value: 'retraites', label: 'Retraités' },
+  { value: 'compagnie', label: 'Animaux de compagnie' },
+  { value: 'jeunes', label: 'Chiots / Jeunes animaux' },
+];
+
+/** Petit d'une portée à placer (vue « Chiots / Jeunes animaux »). */
+export const estJeuneAPlacer = (a: AnimalStatut) => !!a.portee_id && estAPlacer(a);
+
+export function dansCategorie(a: AnimalStatut, c: CategoriePresents): boolean {
+  switch (c) {
+    case 'actifs': return statutReproducteurDe(a) === 'actif';
+    case 'futurs': return statutReproducteurDe(a) === 'futur';
+    case 'retraites': return statutReproducteurDe(a) === 'retraite';
+    case 'compagnie': return statutReproducteurDe(a) === 'compagnie';
+    case 'jeunes': return estJeuneAPlacer(a);
+    default: return true;
+  }
+}
+
+export type Effectifs = Record<CategoriePresents, number>;
+
+/** Effectifs des animaux présents : sous-ensembles distincts, jamais additionnés au total. */
+export function compteursEffectifs(animaux: AnimalStatut[]): Effectifs {
+  const out: Effectifs = { tous: 0, actifs: 0, futurs: 0, retraites: 0, compagnie: 0, jeunes: 0 };
+  for (const a of animaux) {
+    if (presenceDe(a) !== 'present') continue;
+    for (const c of CATEGORIES_PRESENTS) if (dansCategorie(a, c.value)) out[c.value]++;
+  }
+  return out;
 }
 
 export function libellePresence(a: AnimalStatut): string {
@@ -83,11 +182,17 @@ export function libelleCommercial(a: AnimalStatut): string {
 /** Changements de destination proposés à l'éleveur depuis la destination actuelle. */
 export function changementsDestination(a: AnimalStatut): { vers: Destination; label: string }[] {
   if (presenceDe(a) !== 'present') return [];
+  // Stérilisé : plus de retour vers la reproduction.
+  if (a.sterilise === true) return changementsDestinationBruts(a).filter(c => c.vers !== 'reproducteur' && c.vers !== 'futur_reproducteur');
+  return changementsDestinationBruts(a);
+}
+
+function changementsDestinationBruts(a: AnimalStatut): { vers: Destination; label: string }[] {
   const f = fem(a);
   switch (destinationDe(a)) {
     case 'vente': return [
       { vers: 'futur_reproducteur', label: 'Conserver pour la reproduction' },
-      { vers: 'conserve', label: 'Conserver hors reproduction' },
+      { vers: 'conserve', label: 'Garder comme animal de compagnie' },
     ];
     case 'conserve': return [
       { vers: 'futur_reproducteur', label: 'Conserver pour la reproduction' },
@@ -96,12 +201,12 @@ export function changementsDestination(a: AnimalStatut): { vers: Destination; la
     ];
     case 'futur_reproducteur': return [
       { vers: 'reproducteur', label: f ? 'Valider comme reproductrice active' : 'Valider comme reproducteur actif' },
-      { vers: 'conserve', label: 'Conserver hors reproduction' },
+      { vers: 'conserve', label: 'Garder comme animal de compagnie' },
       { vers: 'vente', label: 'Ne plus conserver : remettre en vente' },
     ];
     case 'reproducteur': return [
       { vers: 'retraite', label: 'Mettre à la retraite' },
-      { vers: 'conserve', label: 'Retirer des reproducteurs (conservé)' },
+      { vers: 'conserve', label: 'Retirer des reproducteurs (animal de compagnie)' },
     ];
     case 'retraite': return [
       { vers: 'reproducteur', label: 'Annuler la retraite' },
@@ -113,5 +218,6 @@ export function changementsDestination(a: AnimalStatut): { vers: Destination; la
 export function messageRefusDestination(message: string): string {
   if (message.includes('NON_COMMERCIALISABLE')) return "Cet animal est réservé : annulez d'abord la réservation, ou gardez-le en vente.";
   if (message.includes('RETRAITE_NON_REPRODUCTEUR')) return 'Seul un reproducteur peut être mis à la retraite.';
+  if (message.includes('STERILISE_NON_REPRODUCTEUR')) return 'Un animal stérilisé ne peut plus être reproducteur.';
   return message;
 }

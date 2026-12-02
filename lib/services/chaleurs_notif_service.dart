@@ -64,6 +64,8 @@ class ChaleursNotifService {
           .eq('uid_eleveur', uid)
           .eq('sexe', 'femelle')
           .eq('sterilise', false)
+          // Retraitée : plus de prévision de chaleurs (historique conservé).
+          .or('destination.is.null,destination.neq.retraite')
           .not('statut', 'in', '("sorti","decede")');
     } catch (_) { return; }
 
