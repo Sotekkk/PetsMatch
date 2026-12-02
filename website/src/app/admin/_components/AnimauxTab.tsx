@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Badge, ESPECES, TYPE_LABELS, fmtDate, typeBadge, downloadCsv } from './ui';
 import { apiFetch } from '@/lib/api-fetch';
+import DoublonsAnimaux from './DoublonsAnimaux';
 
 interface Owner {
   profile_id: string | null; uid: string | null; nom: string;
@@ -12,6 +13,7 @@ interface Owner {
 }
 interface Animal {
   id: string; nom: string | null; espece: string | null; race: string | null;
+  identification: string | null; date_naissance: string | null;
   statut: string | null; photo_url: string | null; created_at: string | null;
   uid_eleveur: string | null; uid_proprietaire: string | null;
   owners: Owner[]; principal: Owner | null; orphelin: boolean; legacy_uid_only: boolean;
@@ -28,6 +30,7 @@ export default function AnimauxTab({ adminUid }: { adminUid: string }) {
   const [orphelin, setOrphelin] = useState(false);
   const [q, setQ] = useState('');
   const [selected, setSelected] = useState<Animal | null>(null);
+  const [vueDoublons, setVueDoublons] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -50,7 +53,7 @@ export default function AnimauxTab({ adminUid }: { adminUid: string }) {
   return (
     <div className="max-w-6xl mx-auto">
       <div className="flex flex-wrap gap-2 mb-3 items-center">
-        <input className={`${inputCls} flex-1 min-w-[200px]`} placeholder="Nom, race, ID animal…"
+        <input className={`${inputCls} flex-1 min-w-[200px]`} placeholder="Nom, race, puce / tatouage, ID animal…"
           value={q} onChange={e => setQ(e.target.value)} />
         <select className={inputCls} value={espece} onChange={e => setEspece(e.target.value)}>
           <option value="">Toutes espèces</option>
@@ -68,17 +71,21 @@ export default function AnimauxTab({ adminUid }: { adminUid: string }) {
           <input type="checkbox" checked={orphelin} onChange={e => setOrphelin(e.target.checked)} />
           Orphelins
         </label>
+        <button onClick={() => setVueDoublons(v => !v)}
+          className={`text-sm px-3 py-1.5 rounded-xl border ${vueDoublons ? 'bg-[#0C5C6C] text-white border-[#0C5C6C]' : 'border-gray-200 hover:bg-gray-50'}`}>
+          Doublons
+        </button>
         <span className="text-sm text-gray-400 ml-auto">{rows.length} animaux</span>
         <button onClick={() => downloadCsv('animaux.csv', [
-          ['ID', 'Nom', 'Espèce', 'Race', 'Statut', 'Créé le', 'Propriétaire principal', 'Type proprio', 'Co-proprios', 'Orphelin'],
-          ...rows.map(r => [r.id, r.nom, r.espece, r.race, r.statut, r.created_at,
+          ['ID', 'Nom', 'Espèce', 'Race', 'Identification', 'Né le', 'Statut', 'Créé le', 'Propriétaire principal', 'Type proprio', 'Co-proprios', 'Orphelin'],
+          ...rows.map(r => [r.id, r.nom, r.espece, r.race, r.identification ?? '', r.date_naissance ?? '', r.statut, r.created_at,
             r.principal?.nom ?? '', r.principal?.profile_type ?? '',
             r.owners.filter(o => o.role_proprio !== 'principal').map(o => o.nom).join(' / '),
             r.orphelin ? 'oui' : 'non'])])}
           className="text-sm px-3 py-1.5 rounded-xl border border-gray-200 hover:bg-gray-50">⬇ CSV</button>
       </div>
 
-      {loading ? (
+      {vueDoublons ? <DoublonsAnimaux /> : loading ? (
         <div className="flex justify-center py-16">
           <div className="w-8 h-8 border-4 border-[#A7C79A] border-t-transparent rounded-full animate-spin" />
         </div>
@@ -89,6 +96,8 @@ export default function AnimauxTab({ adminUid }: { adminUid: string }) {
               <tr>
                 <th className="text-left px-4 py-2.5">Animal</th>
                 <th className="text-left px-3 py-2.5">Espèce</th>
+                <th className="text-left px-3 py-2.5">Identification</th>
+                <th className="text-left px-3 py-2.5">Né le</th>
                 <th className="text-left px-3 py-2.5">Statut</th>
                 <th className="text-left px-3 py-2.5">Propriétaire principal</th>
                 <th className="text-left px-3 py-2.5">Co-propriétaires</th>
@@ -111,6 +120,8 @@ export default function AnimauxTab({ adminUid }: { adminUid: string }) {
                     </div>
                   </td>
                   <td className="px-3 py-2.5 text-gray-600">{r.espece ?? '—'}</td>
+                  <td className="px-3 py-2.5 text-gray-500 font-mono text-xs">{r.identification || '—'}</td>
+                  <td className="px-3 py-2.5 text-gray-500 text-xs">{r.date_naissance ? fmtDate(r.date_naissance) : '—'}</td>
                   <td className="px-3 py-2.5"><Badge label={r.statut ?? '—'} color="#0C5C6C" /></td>
                   <td className="px-3 py-2.5">
                     {r.principal ? (
@@ -128,7 +139,7 @@ export default function AnimauxTab({ adminUid }: { adminUid: string }) {
                 </tr>
               ))}
               {rows.length === 0 && (
-                <tr><td colSpan={6} className="text-center text-gray-400 py-10">Aucun animal.</td></tr>
+                <tr><td colSpan={8} className="text-center text-gray-400 py-10">Aucun animal.</td></tr>
               )}
             </tbody>
           </table>
@@ -153,6 +164,8 @@ export default function AnimauxTab({ adminUid }: { adminUid: string }) {
               <div className="grid grid-cols-2 gap-3 text-sm">
                 <div><span className="text-gray-400 text-xs block">Statut</span>{selected.statut ?? '—'}</div>
                 <div><span className="text-gray-400 text-xs block">Créé le</span>{fmtDate(selected.created_at)}</div>
+                <div><span className="text-gray-400 text-xs block">Identification (I-CAD)</span><span className="font-mono text-xs">{selected.identification || '—'}</span></div>
+                <div><span className="text-gray-400 text-xs block">Né le</span>{selected.date_naissance ? fmtDate(selected.date_naissance) : '—'}</div>
               </div>
               <div>
                 <p className="text-sm font-semibold text-[#6E9E57] mb-2">Propriétaires ({selected.owners.length})</p>

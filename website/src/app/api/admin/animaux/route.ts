@@ -17,6 +17,8 @@ interface AnimalOut {
   nom: string | null;
   espece: string | null;
   race: string | null;
+  identification: string | null;
+  date_naissance: string | null;
   statut: string | null;
   photo_url: string | null;
   created_at: string | null;
@@ -50,7 +52,7 @@ export async function GET(req: NextRequest) {
     const [animauxRes, apRes] = await Promise.all([
       supabaseAdmin
         .from('animaux')
-        .select('id, nom, espece, race, statut, photo_url, created_at, uid_eleveur, uid_proprietaire, profile_id, profile_id_eleveur')
+        .select('id, nom, espece, race, identification, date_naissance, statut, photo_url, created_at, uid_eleveur, uid_proprietaire, profile_id, profile_id_eleveur')
         .order('created_at', { ascending: false }),
       supabaseAdmin
         .from('animaux_proprietes')
@@ -133,6 +135,8 @@ export async function GET(req: NextRequest) {
         nom: (a.nom as string) ?? null,
         espece: (a.espece as string) ?? null,
         race: (a.race as string) ?? null,
+        identification: (a.identification as string) ?? null,
+        date_naissance: (a.date_naissance as string) ?? null,
         statut: (a.statut as string) ?? null,
         photo_url: (a.photo_url as string) ?? null,
         created_at: (a.created_at as string) ?? null,
@@ -150,8 +154,11 @@ export async function GET(req: NextRequest) {
     if (orphelinOnly) rows = rows.filter(r => r.orphelin);
     if (proprioType) rows = rows.filter(r => r.principal?.profile_type === proprioType
       || r.owners.some(o => o.profile_type === proprioType));
+    // Puce / tatouage : sans espaces ni casse (comme pm_puce_norm).
+    const qId = q.replace(/[^0-9a-z]/g, '');
     if (q) rows = rows.filter(r =>
-      (r.nom ?? '').toLowerCase().includes(q)
+      (qId.length >= 3 && (r.identification ?? '').toLowerCase().replace(/[^0-9a-z]/g, '').includes(qId))
+      || (r.nom ?? '').toLowerCase().includes(q)
       || (r.race ?? '').toLowerCase().includes(q)
       || (r.principal?.nom ?? '').toLowerCase().includes(q)
       || r.id.toLowerCase() === q);
