@@ -16,6 +16,29 @@ export interface AnimalStatut {
   portee_id?: string | null;
   sexe?: string | null;
   sterilise?: boolean | null;
+  date_naissance?: string | null;
+}
+
+/** Âge minimal d'une femelle pour être reproductrice active (condition
+ *  d'éligibilité, jamais une mise à la reproduction automatique). Contrôle
+ *  serveur : migration_age_reproductrice.sql. */
+export const AGE_MIN_REPRODUCTRICE_MOIS = 12;
+
+/** Âge en mois révolus d'après la date de naissance (null si inconnue). */
+export function ageEnMois(naissance?: string | null, ref: Date = new Date()): number | null {
+  const n = (naissance ?? '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(n)) return null;
+  const [y, m, d] = n.split('-').map(Number);
+  let mois = (ref.getFullYear() - y) * 12 + (ref.getMonth() + 1 - m);
+  if (ref.getDate() < d) mois--;
+  return mois;
+}
+
+/** Femelle de moins de 12 mois : future reproductrice au plus, jamais active. */
+export function reproductriceTropJeune(a: AnimalStatut, ref?: Date): boolean {
+  if (!(a.sexe ?? '').toLowerCase().startsWith('f')) return false;
+  const age = ageEnMois(a.date_naissance, ref);
+  return age !== null && age < AGE_MIN_REPRODUCTRICE_MOIS;
 }
 
 const DESTINATIONS: Destination[] = ['vente', 'futur_reproducteur', 'reproducteur', 'retraite', 'conserve'];
@@ -72,7 +95,7 @@ export type StatutReproducteur = 'actif' | 'futur' | 'retraite' | 'compagnie' | 
 export function statutReproducteurDe(a: AnimalStatut): StatutReproducteur {
   const d = destinationDe(a);
   if (d === 'retraite') return 'retraite';
-  if (d === 'reproducteur') return a.sterilise === true ? 'retraite' : 'actif';
+  if (d === 'reproducteur') return a.sterilise === true ? 'retraite' : reproductriceTropJeune(a) ? 'futur' : 'actif';
   if (d === 'futur_reproducteur') return a.sterilise === true ? 'compagnie' : 'futur';
   if (d === 'conserve') return 'compagnie';
   return 'non_affecte';
@@ -184,6 +207,8 @@ export function changementsDestination(a: AnimalStatut): { vers: Destination; la
   if (presenceDe(a) !== 'present') return [];
   // Stérilisé : plus de retour vers la reproduction.
   if (a.sterilise === true) return changementsDestinationBruts(a).filter(c => c.vers !== 'reproducteur' && c.vers !== 'futur_reproducteur');
+  // Femelle de moins de 12 mois : pas encore reproductrice active.
+  if (reproductriceTropJeune(a)) return changementsDestinationBruts(a).filter(c => c.vers !== 'reproducteur');
   return changementsDestinationBruts(a);
 }
 
@@ -208,7 +233,10 @@ function changementsDestinationBruts(a: AnimalStatut): { vers: Destination; labe
       { vers: 'retraite', label: 'Mettre à la retraite' },
       { vers: 'conserve', label: 'Retirer des reproducteurs (animal de compagnie)' },
     ];
+    // Retraité : animal de compagnie sur décision de l'éleveur (historique et
+    // date de retraite conservés), ou retour en reproduction.
     case 'retraite': return [
+      { vers: 'conserve', label: 'Passer en animal de compagnie' },
       { vers: 'reproducteur', label: 'Annuler la retraite' },
     ];
   }

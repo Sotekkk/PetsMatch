@@ -5,7 +5,8 @@
 // Règle : sexe demandé + reproducteur ACTIF (destination « reproducteur » :
 // ni futur reproducteur, ni retraité — utils/statut_animal.dart) + présent
 // dans le cheptel (non cédé, non décédé, pas en cours de cession) + non
-// stérilisé. Le statut commercial (réservé…) n'entre pas en jeu.
+// stérilisé + femelle de 12 mois au moins (condition d'éligibilité, jamais
+// automatique). Le statut commercial (réservé…) n'entre pas en jeu.
 // Les historiques (saillies passées) gardent leurs reproducteurs tels quels.
 
 import 'package:flutter/material.dart';
@@ -22,7 +23,10 @@ const kStatutsHorsCheptel = {
 /// Miroir site : parentPossible (lib/reproducteurs.ts).
 bool parentPossible(Map<String, dynamic> a, DateTime? naissance) {
   if (estReproducteurEligible(a)) return true;
-  if (destinationDe(a) != 'retraite' || kStatutsHorsCheptel.contains((a['statut'] ?? '').toString())) return false;
+  // Ancien reproducteur (retraité, ou retraité devenu animal de compagnie) :
+  // parent des animaux nés avant sa retraite.
+  if (!const ['retraite', 'conserve'].contains(destinationDe(a)) ||
+      kStatutsHorsCheptel.contains((a['statut'] ?? '').toString())) return false;
   final r = DateTime.tryParse(a['date_retraite']?.toString() ?? '');
   if (naissance == null || r == null) return false;
   final n = DateTime(naissance.year, naissance.month, naissance.day);
@@ -32,6 +36,7 @@ bool parentPossible(Map<String, dynamic> a, DateTime? naissance) {
 bool estReproducteurEligible(Map<String, dynamic> a) =>
     destinationDe(a) == 'reproducteur' &&
     a['sterilise'] != true &&
+    !reproductriceTropJeune(a) &&
     !kStatutsHorsCheptel.contains((a['statut'] ?? '').toString());
 
 /// Raison lisible de l'inéligibilité (null si éligible).
@@ -42,6 +47,7 @@ String? raisonNonEligible(Map<String, dynamic> a) {
   final d = destinationDe(a);
   if (d == 'retraite') return 'reproducteur retraité';
   if (a['sterilise'] == true) return 'animal stérilisé';
+  if (reproductriceTropJeune(a)) return 'femelle de moins de $kAgeMinReproductriceMois mois';
   if (d == 'futur_reproducteur') return 'futur reproducteur, pas encore validé comme reproducteur actif';
   if (d != 'reproducteur') return 'animal non destiné à la reproduction';
   return null;
@@ -60,7 +66,7 @@ class Reproducteur {
   String get detail => [race, identification, elevage].where((v) => v != null && v.isNotEmpty).join(' · ');
 }
 
-const _selectRepro = 'id, nom, nom_pedigree, race, identification, statut, reproducteur, is_retraite, destination, sterilise, uid_eleveur';
+const _selectRepro = 'id, nom, nom_pedigree, race, identification, statut, reproducteur, is_retraite, destination, sterilise, uid_eleveur, sexe, date_naissance';
 
 /// Reproducteurs actifs de l'élevage (filtrés à la source, puis règle complète).
 Future<List<Reproducteur>> chargerReproducteurs({

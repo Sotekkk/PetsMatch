@@ -55,4 +55,42 @@ void main() {
     expect(libelleSterilisation(oneOne), 'Non stérilisée');
     expect(libelleSterilisation(ramy), 'Non renseigné');
   });
+
+  group('âge minimal d\'une reproductrice (12 mois)', () {
+    final ref = DateTime(2026, 12, 2);
+    String ilYa(int mois) => DateTime(ref.year, ref.month - mois, ref.day).toIso8601String().split('T').first;
+    final jeune = animal('Nala', destination: 'reproducteur', repro: true, sterilise: false)..['date_naissance'] = ilYa(8);
+    final douzeMois = animal('Iris', destination: 'futur_reproducteur', repro: true, sterilise: false)..['date_naissance'] = ilYa(12);
+    final jeuneMale = animal('Tao', sexe: 'male', destination: 'reproducteur', repro: true, sterilise: false)..['date_naissance'] = ilYa(8);
+
+    test('femelle de moins de 12 mois : future reproductrice, jamais active', () {
+      expect(ageEnMois(jeune['date_naissance'], ref), 8);
+      expect(reproductriceTropJeune(jeune, ref), isTrue);
+      expect(reproductriceTropJeune(jeune), isTrue);
+      expect(statutReproducteurDe(jeune), 'futur');
+      expect(dansCategorie(jeune, 'actifs'), isFalse);
+      expect(changementsDestination({...jeune, 'destination': 'futur_reproducteur'}).map((c) => c.$1), isNot(contains('reproducteur')));
+    });
+
+    test('à 12 mois : éligible, mais reste future reproductrice jusqu\'à validation', () {
+      expect(reproductriceTropJeune(douzeMois, ref), isFalse);
+      expect(statutReproducteurDe(douzeMois), 'futur');
+      expect(changementsDestination(douzeMois).map((c) => c.$1), contains('reproducteur'));
+    });
+
+    test('la règle ne vise que les femelles', () {
+      expect(reproductriceTropJeune(jeuneMale), isFalse);
+      expect(statutReproducteurDe(jeuneMale), 'actif');
+    });
+  });
+
+  test('retraité : peut passer en animal de compagnie (même stérilisé)', () {
+    expect(changementsDestination(ramy).map((c) => c.$1), contains('conserve'));
+    final ramySterilisee = {...ramy, 'sterilise': true};
+    expect(changementsDestination(ramySterilisee).map((c) => c.$1), ['conserve']);
+    final apres = {...ramy, 'destination': 'conserve', 'reproducteur': false, 'is_retraite': false};
+    expect(dansCategorie(apres, 'compagnie'), isTrue);
+    expect(dansCategorie(apres, 'retraites'), isFalse);
+    expect(presenceDe(apres), 'present');
+  });
 }

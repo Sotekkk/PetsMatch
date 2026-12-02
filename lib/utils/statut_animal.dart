@@ -8,6 +8,28 @@ const kDestinations = ['vente', 'futur_reproducteur', 'reproducteur', 'retraite'
 
 bool _f(Map<String, dynamic> a) => (a['sexe'] ?? '').toString().toLowerCase().startsWith('f');
 
+/// Âge minimal d'une femelle pour être reproductrice active (condition
+/// d'éligibilité, jamais une mise à la reproduction automatique). Contrôle
+/// serveur : migration_age_reproductrice.sql.
+const kAgeMinReproductriceMois = 12;
+
+/// Âge en mois révolus d'après la date de naissance (null si inconnue).
+int? ageEnMois(Object? naissance, [DateTime? ref]) {
+  final n = DateTime.tryParse((naissance ?? '').toString());
+  if (n == null) return null;
+  final r = ref ?? DateTime.now();
+  var mois = (r.year - n.year) * 12 + (r.month - n.month);
+  if (r.day < n.day) mois--;
+  return mois;
+}
+
+/// Femelle de moins de 12 mois : future reproductrice au plus, jamais active.
+bool reproductriceTropJeune(Map<String, dynamic> a, [DateTime? ref]) {
+  if (!_f(a)) return false;
+  final age = ageEnMois(a['date_naissance'], ref);
+  return age != null && age < kAgeMinReproductriceMois;
+}
+
 /// Destination enregistrée, ou déduite des anciens champs (base pas encore à jour).
 /// Par défaut « vente » : « conserve » est toujours un choix de l'éleveur.
 String destinationDe(Map<String, dynamic> a) {
@@ -65,7 +87,7 @@ String statutReproducteurDe(Map<String, dynamic> a) {
   final d = destinationDe(a);
   final steril = a['sterilise'] == true;
   if (d == 'retraite') return 'retraite';
-  if (d == 'reproducteur') return steril ? 'retraite' : 'actif';
+  if (d == 'reproducteur') return steril ? 'retraite' : reproductriceTropJeune(a) ? 'futur' : 'actif';
   if (d == 'futur_reproducteur') return steril ? 'compagnie' : 'futur';
   if (d == 'conserve') return 'compagnie';
   return 'non_affecte';
@@ -176,6 +198,8 @@ List<(String, String)> changementsDestination(Map<String, dynamic> a) {
   if (a['sterilise'] == true) {
     return _changementsBruts(a).where((c) => c.$1 != 'reproducteur' && c.$1 != 'futur_reproducteur').toList();
   }
+  // Femelle de moins de 12 mois : pas encore reproductrice active.
+  if (reproductriceTropJeune(a)) return _changementsBruts(a).where((c) => c.$1 != 'reproducteur').toList();
   return _changementsBruts(a);
 }
 
@@ -198,8 +222,10 @@ List<(String, String)> _changementsBruts(Map<String, dynamic> a) {
       ];
     case 'reproducteur':
       return const [('retraite', 'Mettre à la retraite'), ('conserve', 'Retirer des reproducteurs (animal de compagnie)')];
+    // Retraité : animal de compagnie sur décision de l'éleveur (historique et
+    // date de retraite conservés), ou retour en reproduction.
     case 'retraite':
-      return const [('reproducteur', 'Annuler la retraite')];
+      return const [('conserve', 'Passer en animal de compagnie'), ('reproducteur', 'Annuler la retraite')];
   }
   return const [];
 }

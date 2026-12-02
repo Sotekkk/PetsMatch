@@ -4,16 +4,17 @@
 //
 // Règle : sexe demandé + reproducteur ACTIF (destination « reproducteur » :
 // ni futur reproducteur, ni retraité — lib/statut-animal) + présent dans le
-// cheptel (non cédé, non décédé, pas en cours de cession) + non stérilisé.
+// cheptel (non cédé, non décédé, pas en cours de cession) + non stérilisé
+// + femelle de 12 mois au moins (condition d'éligibilité, jamais automatique).
 // Le statut commercial (réservé…) n'entre pas en jeu.
 // Les historiques (saillies passées) gardent leurs reproducteurs tels quels.
 
 import { supabase } from './supabase';
-import { destinationDe } from './statut-animal';
+import { AGE_MIN_REPRODUCTRICE_MOIS, destinationDe, reproductriceTropJeune } from './statut-animal';
 
 export const STATUTS_HORS_CHEPTEL = ['sorti', 'decede', 'en_attente_cession', 'cession_en_cours', 'adopte', 'transfere'];
 
-type AnimalRepro = { reproducteur?: boolean | null; is_retraite?: boolean | null; destination?: string | null; sterilise?: boolean | null; statut?: string | null; date_retraite?: string | null };
+type AnimalRepro = { reproducteur?: boolean | null; is_retraite?: boolean | null; destination?: string | null; sterilise?: boolean | null; statut?: string | null; date_retraite?: string | null; sexe?: string | null; date_naissance?: string | null };
 
 /** Parent possible d'un animal né le `naissance` (AAAA-MM-JJ) : reproducteur
  *  actif, ou retraité APRÈS cette naissance (date_retraite,
@@ -21,13 +22,15 @@ type AnimalRepro = { reproducteur?: boolean | null; is_retraite?: boolean | null
  *  Jamais cédé ni décédé. Miroir appli : parentPossible. */
 export function parentPossible(a: AnimalRepro, naissance?: string | null): boolean {
   if (estReproducteurEligible(a)) return true;
-  if (destinationDe(a) !== 'retraite' || STATUTS_HORS_CHEPTEL.includes(a.statut ?? '')) return false;
+  // Ancien reproducteur (retraité, ou retraité devenu animal de compagnie) :
+  // parent des animaux nés avant sa retraite.
+  if (!['retraite', 'conserve'].includes(destinationDe(a)) || STATUTS_HORS_CHEPTEL.includes(a.statut ?? '')) return false;
   const n = (naissance ?? '').slice(0, 10), r = (a.date_retraite ?? '').slice(0, 10);
   return !!n && !!r && r >= n;
 }
 
 export function estReproducteurEligible(a: AnimalRepro): boolean {
-  return destinationDe(a) === 'reproducteur' && a.sterilise !== true
+  return destinationDe(a) === 'reproducteur' && a.sterilise !== true && !reproductriceTropJeune(a)
     && !STATUTS_HORS_CHEPTEL.includes(a.statut ?? '');
 }
 
@@ -39,6 +42,7 @@ export function raisonNonEligible(a: AnimalRepro): string | null {
   const d = destinationDe(a);
   if (d === 'retraite') return 'reproducteur retraité';
   if (a.sterilise === true) return 'animal stérilisé';
+  if (reproductriceTropJeune(a)) return `femelle de moins de ${AGE_MIN_REPRODUCTRICE_MOIS} mois`;
   if (d === 'futur_reproducteur') return 'futur reproducteur, pas encore validé comme reproducteur actif';
   if (d !== 'reproducteur') return 'animal non destiné à la reproduction';
   return null;
@@ -52,7 +56,7 @@ export interface Reproducteur {
   source: 'elevage' | 'historique' | 'reseau';
 }
 
-export const SELECT_REPRO = 'id, nom, nom_pedigree, race, identification, statut, reproducteur, is_retraite, destination, sterilise, uid_eleveur';
+export const SELECT_REPRO = 'id, nom, nom_pedigree, race, identification, statut, reproducteur, is_retraite, destination, sterilise, uid_eleveur, sexe, date_naissance';
 
 /** Reproducteurs actifs de l'élevage (filtrés à la source, puis règle complète). */
 export async function chargerReproducteurs({ uidEleveur, sexe, espece, exclureId }: {
