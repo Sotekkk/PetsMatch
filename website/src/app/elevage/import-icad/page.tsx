@@ -25,6 +25,8 @@ export default function ImportIcadPage() {
   const [creer, setCreer] = useState<Set<string>>(new Set());
   /** Changements validés, un par ligne : « idFiche|champ ». */
   const [maj, setMaj] = useState<Set<string>>(new Set());
+  /** Animaux cédés dont la fiche existe chez leur propriétaire : rattachements cochés. */
+  const [rattacher, setRattacher] = useState<Set<string>>(new Set());
   const [etat, setEtat] = useState('');
   const [bilan, setBilan] = useState<string | null>(null);
   const [erreur, setErreur] = useState('');
@@ -48,6 +50,7 @@ export default function ImportIcadPage() {
       // Numéros déjà enregistrés hors de ce profil (toute la base, sans tenir
       // compte des espaces) : autre compte, ou autre profil de votre compte.
       const ailleurs = new Map<string, string>();
+      const autresComptes = new Set<string>();
       const numeros = [...new Set(icad.flatMap(a => [normId(a.puce), normId(a.tatouage)]).filter(k => k.length >= 6))];
       for (let i = 0; i < numeros.length; i += 8) {
         await Promise.all(numeros.slice(i, i + 8).map(async k => {
@@ -55,6 +58,7 @@ export default function ImportIcadPage() {
           const hit = ((data ?? []) as { animal_id: string; nom: string | null; a_vous: boolean | null }[])
             .find(h => !fiches.has(String(h.animal_id)));
           if (!hit || ((data ?? []) as { animal_id: string }[]).some(h => fiches.has(String(h.animal_id)))) return;
+          if (!hit.a_vous) autresComptes.add(k);
           ailleurs.set(k, hit.a_vous
             ? `est déjà sur votre compte (fiche « ${hit.nom || 'sans nom'} », sur un autre profil)`
             : 'est déjà enregistré sur un autre compte PetsMatch');
@@ -76,8 +80,9 @@ export default function ImportIcadPage() {
           f._compteAcquereur = nomP(p);
         }
       }
-      const r = analyser(icad, [...fiches.values()], ailleurs);
+      const r = analyser(icad, [...fiches.values()], ailleurs, autresComptes);
       setAnalyse(r);
+      setRattacher(new Set(r.rattachements.map(cle)));
       setCreer(new Set(r.nouvelles.map(cle).filter(k => !r.aVerifier.has(k))));
       setMaj(new Set(r.majs.flatMap(m => m.changements.map(c => `${m.fiche.id}|${c.champ}`))));
     } catch (e) { setErreur((e as Error).message); }
@@ -87,7 +92,7 @@ export default function ImportIcadPage() {
   async function appliquer() {
     if (!analyse || !user) return;
     setEtat('Enregistrement…');
-    let crees = 0, majs = 0;
+    let crees = 0, majs = 0, rattaches = 0;
     const erreurs: string[] = [];
     const today = new Date().toISOString().slice(0, 10);
     for (const [i, a] of analyse.nouvelles.filter(x => creer.has(cle(x))).entries()) {
@@ -105,6 +110,16 @@ export default function ImportIcadPage() {
         date_debut: entreeRegistre(a) || today, ...(a.dateCession ? { date_fin: a.dateCession } : {}),
       });
       crees++;
+    }
+    // Fiches créées par les nouveaux propriétaires : rattachées à ce profil
+    // (cédés, identité et photo), contrôlées par le serveur.
+    for (const a of analyse.rattachements.filter(x => rattacher.has(cle(x)))) {
+      const { error } = await supabase.rpc('pm_icad_rattacher_historique', {
+        p_identification: a.puce || a.tatouage, p_profile: pid || null,
+        p_date_entree: entreeRegistre(a) || null, p_date_cession: a.dateCession,
+        p_acquereur: a.acquereur ? `${a.acquereur.nom} ${a.acquereur.prenom}` : '',
+      });
+      if (error) erreurs.push(`${a.nom} : ${error.message}`); else rattaches++;
     }
     for (const m of analyse.majs) {
       const id = String(m.fiche.id);
@@ -147,7 +162,7 @@ export default function ImportIcadPage() {
     }
     setEtat('');
     setAnalyse(null);
-    setBilan(`${crees} fiche${crees > 1 ? 's' : ''} créée${crees > 1 ? 's' : ''}, ${majs} mise${majs > 1 ? 's' : ''} à jour.${erreurs.length ? ` Erreurs : ${erreurs.join(' ; ')}` : ''}`);
+    setBilan(`${crees} fiche${crees > 1 ? 's' : ''} créée${crees > 1 ? 's' : ''}, ${majs} mise${majs > 1 ? 's' : ''} à jour${rattaches ? `, ${rattaches} fiche${rattaches > 1 ? 's' : ''} de propriétaire rattachée${rattaches > 1 ? 's' : ''} à vos cédés` : ''}.${erreurs.length ? ` Erreurs : ${erreurs.join(' ; ')}` : ''}`);
   }
 
   const bascule = (s: Set<string>, set: (x: Set<string>) => void, k: string) => {
@@ -186,6 +201,19 @@ export default function ImportIcadPage() {
               <div className="bg-white rounded-2xl border p-4 space-y-1" style={{ borderColor: '#F5D9A8' }}>
                 <p className="text-sm font-bold" style={{ color: AMBRE }}>Points à vérifier ({analyse.alertes.length})</p>
                 {analyse.alertes.map((t, k) => <p key={k} className="text-sm text-gray-700">{t}</p>)}
+              </div>
+            )}
+
+            {analyse.rattachements.length > 0 && (
+              <div className="bg-white rounded-2xl border border-gray-100 p-4">
+                <p className="text-sm font-bold text-[#1F2A2E]">Fiches déjà créées par leur propriétaire ({analyse.rattachements.length})</p>
+                <p className="text-xs text-gray-500 mb-2">Animaux cédés dont le nouveau propriétaire a déjà sa fiche sur PetsMatch : pas de doublon, ils sont ajoutés à vos cédés (nom, puce, photo — pas le carnet). Le nom du propriétaire doit correspondre à l&apos;acquéreur déclaré à I-CAD.</p>
+                {analyse.rattachements.map(a => (
+                  <label key={cle(a)} className="flex items-start gap-2 py-1.5 text-sm cursor-pointer">
+                    <input type="checkbox" checked={rattacher.has(cle(a))} onChange={() => bascule(rattacher, setRattacher, cle(a))} className="mt-0.5" />
+                    <span><b>{a.nom}</b> — puce {a.puce || a.tatouage} · cédé le {libelleDate(a.dateCession)}{a.acquereur ? ` à ${a.acquereur.prenom} ${a.acquereur.nom}` : ''}</span>
+                  </label>
+                ))}
               </div>
             )}
 
@@ -242,9 +270,9 @@ export default function ImportIcadPage() {
             )}
 
             <div className="flex flex-wrap items-center gap-3">
-              <button onClick={appliquer} disabled={!!etat || (creer.size === 0 && maj.size === 0)}
+              <button onClick={appliquer} disabled={!!etat || (creer.size === 0 && maj.size === 0 && rattacher.size === 0)}
                 className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white disabled:opacity-40" style={{ background: TEAL }}>
-                Valider : {creer.size} création{creer.size > 1 ? 's' : ''}, {maj.size} mise{maj.size > 1 ? 's' : ''} à jour
+                Valider : {creer.size} création{creer.size > 1 ? 's' : ''}, {maj.size} mise{maj.size > 1 ? 's' : ''} à jour{rattacher.size ? `, ${rattacher.size} rattachement${rattacher.size > 1 ? 's' : ''}` : ''}
               </button>
               <button onClick={() => setAnalyse(null)} className="px-4 py-2.5 rounded-xl text-sm font-semibold border border-gray-200 bg-white">Annuler</button>
             </div>

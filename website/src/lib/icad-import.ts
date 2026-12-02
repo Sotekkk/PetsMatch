@@ -29,6 +29,9 @@ export interface Analyse {
   nouvelles: IcadAnimal[];
   /** Nouvelles fiches à vérifier (fiche du même nom sans puce) : décochées d'office. */
   aVerifier: Set<string>;
+  /** Animaux cédés dont la fiche existe déjà chez leur propriétaire (autre
+   *  compte) : rattachés au profil qui importe (pm_icad_rattacher_historique). */
+  rattachements: IcadAnimal[];
   majs: MiseAJour[];
   aJour: { fiche: FicheExistante; icad: IcadAnimal }[];
   alertes: string[];
@@ -118,8 +121,10 @@ const ecartJours = (a: string, b: string) => Math.abs(new Date(a).getTime() - ne
 /** Compare l'export aux fiches du profil. `ailleurs` : identification
  *  (normId) → message, pour les animaux déjà enregistrés hors de ce profil
  *  (autre compte, ou autre profil du compte) — jamais créés en double. */
-export function analyser(icad: IcadAnimal[], fiches: FicheExistante[], ailleurs: Map<string, string>): Analyse {
-  const res: Analyse = { nouvelles: [], aVerifier: new Set(), majs: [], aJour: [], alertes: [] };
+export function analyser(icad: IcadAnimal[], fiches: FicheExistante[], ailleurs: Map<string, string>,
+  /** Numéros (normId) portés par une fiche d'un AUTRE compte. */
+  autresComptes: Set<string> = new Set()): Analyse {
+  const res: Analyse = { nouvelles: [], aVerifier: new Set(), rattachements: [], majs: [], aJour: [], alertes: [] };
   // Doublons déjà présents dans le profil : même identification sur deux fiches.
   const parId = new Map<string, FicheExistante[]>();
   for (const f of fiches) {
@@ -154,6 +159,11 @@ export function analyser(icad: IcadAnimal[], fiches: FicheExistante[], ailleurs:
       }
     }
     if (!fiche) {
+      // Cédé, fiche déjà créée par son nouveau propriétaire : on s'y rattache.
+      if (a.dateCession && a.acquereur && ids.some(k => autresComptes.has(k))) {
+        res.rattachements.push(a);
+        continue;
+      }
       const hors = ids.map(k => ailleurs.get(k)).find(Boolean);
       if (hors) {
         res.alertes.push(`${a.nom} (${a.puce ? `puce ${a.puce}` : `tatouage ${a.tatouage}`}) ${hors} : fiche non créée.`);

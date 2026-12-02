@@ -54,7 +54,7 @@ class _RegistreEntreeSortiePageState extends State<RegistreEntreeSortiePage> {
   static String get _uid => FirebaseAuth.instance.currentUser?.uid ?? '';
   final _supa = Supabase.instance.client;
 
-  static const _animalCols = 'id, nom, espece, race, sexe, identification, date_naissance, statut, date_entree, date_sortie, provenance_qualite, provenance_nom, provenance_adresse, destinataire_qualite, destinataire_nom, destinataire_adresse, cause_mort, circonstances_deces, importation_ref, is_association, uid_eleveur';
+  static const _animalCols = 'id, nom, espece, race, sexe, identification, date_naissance, statut, date_entree, date_sortie, provenance_qualite, provenance_nom, provenance_adresse, destinataire_qualite, destinataire_nom, destinataire_adresse, cause_mort, circonstances_deces, importation_ref, is_association, uid_eleveur, nom_mere, puce_mere, date_naissance_mere';
 
   @override
   void initState() {
@@ -327,9 +327,12 @@ class _RegistreEntreeSortiePageState extends State<RegistreEntreeSortiePage> {
       final statut = d['statut'] as String? ?? 'present';
       final nomMere  = d['nom_mere']  as String? ?? '';
       final puceMere = d['puce_mere'] as String? ?? '';
-      final mereInfo = d['provenance_qualite'] == 'naissance'
-          ? [if (nomMere.isNotEmpty) nomMere, if (puceMere.isNotEmpty) 'Puce $puceMere'].join(' / ')
-          : '—';
+      // Mère : nom, puce, date de naissance (traçabilité des entrées).
+      final nMere = DateTime.tryParse(d['date_naissance_mere']?.toString() ?? '');
+      final mereInfo = [
+        if (nomMere.isNotEmpty) nomMere, if (puceMere.isNotEmpty) 'Puce $puceMere',
+        if (nMere != null) 'née le ${fmt.format(nMere)}',
+      ].join(' / ');
       return [
         d['nom'] ?? '—',
         _espLabel(d['espece'] ?? ''),
@@ -709,15 +712,16 @@ class _EntreeCard extends StatelessWidget {
                     maxLines: 1, overflow: TextOverflow.ellipsis,
                   ),
                 ],
-                // Mère (uniquement si naissance dans l'élevage)
-                if (data['provenance_qualite'] == 'naissance' &&
-                    ((data['nom_mere'] as String? ?? '').isNotEmpty ||
-                     (data['puce_mere'] as String? ?? '').isNotEmpty)) ...[
+                // Mère : nom, puce, date de naissance (traçabilité des entrées).
+                if ((data['nom_mere'] as String? ?? '').isNotEmpty ||
+                     (data['puce_mere'] as String? ?? '').isNotEmpty) ...[
                   const SizedBox(height: 3),
                   Text(
                     'Mère : ${[
                       if ((data['nom_mere'] as String? ?? '').isNotEmpty) data['nom_mere'] as String,
                       if ((data['puce_mere'] as String? ?? '').isNotEmpty) 'Puce ${data['puce_mere']}',
+                      if (DateTime.tryParse(data['date_naissance_mere']?.toString() ?? '') != null)
+                        'née le ${DateFormat('dd/MM/yyyy').format(DateTime.parse(data['date_naissance_mere'].toString()))}',
                     ].join(' · ')}',
                     style: TextStyle(fontFamily: 'Galey', fontSize: 10, color: Colors.grey.shade400),
                     maxLines: 1, overflow: TextOverflow.ellipsis,

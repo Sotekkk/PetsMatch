@@ -32,6 +32,7 @@ interface Animal {
   importation_ref?: string;
   nom_mere?: string;
   puce_mere?: string;
+  date_naissance_mere?: string | null;
   uid_eleveur?: string;
   is_association?: boolean | null;
   _viaMouvement?: boolean;
@@ -170,7 +171,7 @@ export function RegistreEntreeSortieComponent({ isAssociation = false }: { isAss
   async function loadData() {
     if (!user) return;
     try {
-      const cols = 'id, nom, espece, race, sexe, identification, date_naissance, photo_url, statut, date_entree, date_sortie, provenance_qualite, provenance_nom, provenance_adresse, destinataire_qualite, destinataire_nom, destinataire_adresse, cause_mort, circonstances_deces, importation_ref, nom_mere, puce_mere, uid_eleveur, is_association';
+      const cols = 'id, nom, espece, race, sexe, identification, date_naissance, photo_url, statut, date_entree, date_sortie, provenance_qualite, provenance_nom, provenance_adresse, destinataire_qualite, destinataire_nom, destinataire_adresse, cause_mort, circonstances_deces, importation_ref, nom_mere, puce_mere, date_naissance_mere, uid_eleveur, is_association';
       const assoCond = isAssociation ? 'is_association.eq.true' : 'is_association.is.null,is_association.eq.false';
       // r2 (animaux acquis par cession) ne filtre PAS sur is_association : ce
       // flag reflète le contexte du cédant, pas le mien — un animal reçu d'une
@@ -235,7 +236,7 @@ export function RegistreEntreeSortieComponent({ isAssociation = false }: { isAss
   });
 
   function exportCSV() {
-    const headers = ['Nom', 'Espèce', 'Race', 'Sexe', 'Identification', 'Né·e le', 'Statut', 'Date d\'entrée', 'Provenance', 'Fournisseur', 'Adresse fournisseur', 'Date de sortie/décès', 'Destinataire', 'Nom destinataire', 'Adresse destinataire', 'Cause décès', 'Circonstances', 'Réf. importation'];
+    const headers = ['Nom', 'Espèce', 'Race', 'Sexe', 'Identification', 'Né·e le', 'Statut', 'Date d\'entrée', 'Provenance', 'Fournisseur', 'Adresse fournisseur', 'Mère', 'Puce de la mère', 'Naissance de la mère', 'Date de sortie/décès', 'Destinataire', 'Nom destinataire', 'Adresse destinataire', 'Cause décès', 'Circonstances', 'Réf. importation'];
     const rows = filtered.map(a => [
       a.nom ?? '', ESPECE_LABELS[a.espece ?? ''] ?? a.espece ?? '', a.race ?? '', a.sexe ?? '',
       a.identification ?? '', fmtDate(a.date_naissance),
@@ -243,6 +244,7 @@ export function RegistreEntreeSortieComponent({ isAssociation = false }: { isAss
       fmtDate(a.date_entree),
       PROV_LABELS[a.provenance_qualite ?? ''] ?? a.provenance_qualite ?? '',
       a.provenance_nom ?? '', a.provenance_adresse ?? '',
+      a.nom_mere ?? '', a.puce_mere ?? '', a.date_naissance_mere ? fmtDate(a.date_naissance_mere) : '',
       fmtDate(a.date_sortie),
       DEST_LABELS[a.destinataire_qualite ?? ''] ?? a.destinataire_qualite ?? '',
       [a.destinataire_nom, a.destinataire_complement].filter(Boolean).join(' — '), a.destinataire_adresse ?? '',
@@ -352,6 +354,10 @@ export function RegistreEntreeSortieComponent({ isAssociation = false }: { isAss
                     <td className="px-4 py-3 text-gray-500 hidden sm:table-cell text-xs">
                       {PROV_LABELS[a.provenance_qualite ?? ''] ?? a.provenance_qualite ?? '—'}
                       {a.provenance_nom ? <><br /><span className="text-gray-400">{a.provenance_nom}</span></> : null}
+                      {/* Mère (nom, puce, naissance) : traçabilité des entrées, naissances surtout. */}
+                      {(a.nom_mere || a.puce_mere) ? (
+                        <><br /><span className="text-gray-400">Mère : {[a.nom_mere, a.puce_mere ? `puce ${a.puce_mere}` : '', a.date_naissance_mere ? `née le ${fmtDate(a.date_naissance_mere)}` : ''].filter(Boolean).join(' · ')}</span></>
+                      ) : null}
                     </td>
                     <td className="px-4 py-3 text-gray-500 hidden lg:table-cell whitespace-nowrap">
                       {statut !== 'present' ? fmtDate(a.date_sortie) : '—'}
@@ -397,6 +403,9 @@ export function RegistreEntreeSortieComponent({ isAssociation = false }: { isAss
                   ['Provenance', PROV_LABELS[selected.provenance_qualite ?? ''] ?? selected.provenance_qualite],
                   ['Fournisseur', selected.provenance_nom],
                   ['Adresse fournisseur', selected.provenance_adresse],
+                  ['Mère', selected.nom_mere],
+                  ['Puce de la mère', selected.puce_mere],
+                  ['Naissance de la mère', selected.date_naissance_mere ? fmtDate(selected.date_naissance_mere) : ''],
                   ...(selected.statut === 'sorti' ? [
                     ['Date de sortie', fmtDate(selected.date_sortie)],
                     ['Destinataire', DEST_LABELS[selected.destinataire_qualite ?? ''] ?? selected.destinataire_qualite],

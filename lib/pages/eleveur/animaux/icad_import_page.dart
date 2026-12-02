@@ -33,6 +33,8 @@ class _IcadImportPageState extends State<IcadImportPage> {
   final Set<String> _creer = {};
   /// Changements validés, un par ligne : « idFiche|champ ».
   final Set<String> _maj = {};
+  /// Animaux cédés dont la fiche existe chez leur propriétaire : rattachements cochés.
+  final Set<String> _rattacher = {};
   String _etat = '';
   String? _bilan, _erreur;
   bool _modifie = false;
@@ -71,6 +73,7 @@ class _IcadImportPageState extends State<IcadImportPage> {
       // Numéros déjà enregistrés hors de ce profil (toute la base, sans tenir
       // compte des espaces) : autre compte, ou autre profil de votre compte.
       final ailleurs = <String, String>{};
+      final autresComptes = <String>{};
       final numeros = {for (final a in icad) ...[icadNormId(a.puce), icadNormId(a.tatouage)]}.where((k) => k.length >= 6).toList();
       for (var i = 0; i < numeros.length; i += 8) {
         await Future.wait(numeros.sublist(i, i + 8 > numeros.length ? numeros.length : i + 8).map((k) async {
@@ -79,6 +82,7 @@ class _IcadImportPageState extends State<IcadImportPage> {
                 params: {'p_identification': k, 'p_profile': _pid.isEmpty ? null : _pid}) as List);
             if (hits.isEmpty || hits.any((h) => fiches.containsKey(h['animal_id'].toString()))) return;
             final h = hits.first;
+            if (h['a_vous'] != true) autresComptes.add(k);
             ailleurs[k] = h['a_vous'] == true
                 ? "est déjà sur votre compte (fiche « ${h['nom'] ?? 'sans nom'} », sur un autre profil)"
                 : 'est déjà enregistré sur un autre compte PetsMatch';
@@ -101,11 +105,12 @@ class _IcadImportPageState extends State<IcadImportPage> {
           }
         } catch (_) {}
       }
-      final r = analyserIcad(icad, fiches.values.toList(), ailleurs);
+      final r = analyserIcad(icad, fiches.values.toList(), ailleurs, autresComptes);
       setState(() {
         _analyse = r;
         _creer..clear()..addAll(r.nouvelles.map((a) => a.cle).where((k) => !r.aVerifier.contains(k)));
         _maj..clear()..addAll([for (final m in r.majs) for (final c in m.changements) '${m.fiche['id']}|${c.champ}']);
+        _rattacher..clear()..addAll(r.rattachements.map((x) => x.cle));
       });
     } catch (e) {
       setState(() => _erreur = e is FormatException ? e.message : 'Erreur : $e');
@@ -118,7 +123,7 @@ class _IcadImportPageState extends State<IcadImportPage> {
     if (a == null) return;
     final uid = FirebaseAuth.instance.currentUser!.uid;
     setState(() => _etat = 'Enregistrement…');
-    var crees = 0, majs = 0;
+    var crees = 0, majs = 0, rattaches = 0;
     final erreurs = <String>[];
     final today = DateTime.now().toIso8601String().substring(0, 10);
     var i = 0;
@@ -144,6 +149,23 @@ class _IcadImportPageState extends State<IcadImportPage> {
         crees++;
       } catch (e) {
         erreurs.add('${n.nom} : $e');
+      }
+    }
+    // Fiches créées par les nouveaux propriétaires : rattachées à ce profil
+    // (cédés, identité et photo), contrôlées par le serveur.
+    for (final r in a.rattachements.where((x) => _rattacher.contains(x.cle))) {
+      try {
+        final entree = icadEntreeRegistre(r);
+        await _supa.rpc('pm_icad_rattacher_historique', params: {
+          'p_identification': r.puce.isNotEmpty ? r.puce : r.tatouage, 'p_profile': _pid.isEmpty ? null : _pid,
+          'p_date_entree': entree.isEmpty ? null : entree, 'p_date_cession': r.dateCession,
+          'p_acquereur': r.acquereur == null ? '' : '${r.acquereur!.nom} ${r.acquereur!.prenom}',
+        });
+        rattaches++;
+      } on PostgrestException catch (e) {
+        erreurs.add('${r.nom} : ${e.message}');
+      } catch (e) {
+        erreurs.add('${r.nom} : $e');
       }
     }
     for (final m in a.majs) {
@@ -198,8 +220,9 @@ class _IcadImportPageState extends State<IcadImportPage> {
     setState(() {
       _etat = '';
       _analyse = null;
-      _modifie = crees + majs > 0;
-      _bilan = '$crees fiche${crees > 1 ? 's' : ''} créée${crees > 1 ? 's' : ''}, $majs mise${majs > 1 ? 's' : ''} à jour.'
+      _modifie = crees + majs + rattaches > 0;
+      _bilan = '$crees fiche${crees > 1 ? 's' : ''} créée${crees > 1 ? 's' : ''}, $majs mise${majs > 1 ? 's' : ''} à jour'
+          '${rattaches > 0 ? ', $rattaches fiche${rattaches > 1 ? 's' : ''} de propriétaire rattachée${rattaches > 1 ? 's' : ''} à vos cédés' : ''}.'
           '${erreurs.isNotEmpty ? ' Erreurs : ${erreurs.join(' ; ')}' : ''}';
     });
   }
@@ -232,10 +255,11 @@ class _IcadImportPageState extends State<IcadImportPage> {
         bottomNavigationBar: a == null ? null : SafeArea(child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: FilledButton(
-            onPressed: _etat.isNotEmpty || (_creer.isEmpty && _maj.isEmpty) ? null : _appliquer,
+            onPressed: _etat.isNotEmpty || (_creer.isEmpty && _maj.isEmpty && _rattacher.isEmpty) ? null : _appliquer,
             style: FilledButton.styleFrom(backgroundColor: _teal, padding: const EdgeInsets.symmetric(vertical: 14)),
             child: Text(_etat.isNotEmpty ? _etat
-                : 'Valider : ${_creer.length} création${_creer.length > 1 ? 's' : ''}, ${_maj.length} mise${_maj.length > 1 ? 's' : ''} à jour',
+                : 'Valider : ${_creer.length} création${_creer.length > 1 ? 's' : ''}, ${_maj.length} mise${_maj.length > 1 ? 's' : ''} à jour'
+                  '${_rattacher.isNotEmpty ? ', ${_rattacher.length} rattachement${_rattacher.length > 1 ? 's' : ''}' : ''}',
                 style: const TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700)),
           ),
         )),
@@ -254,6 +278,20 @@ class _IcadImportPageState extends State<IcadImportPage> {
           if (_bilan != null) _carte('Import terminé', [_txt(_bilan!)]),
           if (a != null) ...[
             if (a.alertes.isNotEmpty) _carte('Points à vérifier (${a.alertes.length})', [for (final t in a.alertes) _txt('• $t')], bord: const Color(0xFFF5D9A8)),
+            if (a.rattachements.isNotEmpty)
+              _carte('Fiches déjà créées par leur propriétaire (${a.rattachements.length})', [
+                _txt("Animaux cédés dont le nouveau propriétaire a déjà sa fiche sur PetsMatch : pas de doublon, ils sont ajoutés "
+                    "à vos cédés (nom, puce, photo — pas le carnet). Le nom du propriétaire doit correspondre à l'acquéreur déclaré à I-CAD.",
+                    c: Colors.grey.shade600, taille: 12),
+                for (final r in a.rattachements)
+                  CheckboxListTile(
+                    dense: true, contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading, activeColor: _teal,
+                    value: _rattacher.contains(r.cle),
+                    onChanged: (v) => setState(() => v == true ? _rattacher.add(r.cle) : _rattacher.remove(r.cle)),
+                    title: _txt('${r.nom} — puce ${r.puce.isNotEmpty ? r.puce : r.tatouage} · cédé le ${icadDate(r.dateCession)}'
+                        '${r.acquereur != null ? ' à ${r.acquereur!.prenom} ${r.acquereur!.nom}' : ''}'),
+                  ),
+              ]),
             _carte('Fiches existantes à mettre à jour (${a.majs.length})', [
               if (a.majs.isEmpty) _txt('Aucune.', c: Colors.grey),
               for (final m in a.majs) ...[

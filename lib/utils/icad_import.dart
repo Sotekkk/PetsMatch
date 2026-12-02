@@ -35,6 +35,9 @@ class IcadAnalyse {
   final nouvelles = <IcadAnimal>[];
   /// Nouvelles fiches à vérifier (fiche du même nom sans puce) : décochées d'office.
   final aVerifier = <String>{};
+  /// Animaux cédés dont la fiche existe déjà chez leur propriétaire (autre
+  /// compte) : rattachés au profil qui importe (pm_icad_rattacher_historique).
+  final rattachements = <IcadAnimal>[];
   final majs = <IcadMiseAJour>[];
   final aJour = <Map<String, dynamic>>[];
   final alertes = <String>[];
@@ -134,7 +137,8 @@ List<IcadAnimal> lireCsvIcad(String texte) {
 /// Compare l'export aux fiches du profil. [ailleurs] : identification
 /// (icadNormId) → message, pour les animaux déjà enregistrés hors de ce
 /// profil (autre compte, ou autre profil du compte) — jamais créés en double.
-IcadAnalyse analyserIcad(List<IcadAnimal> icad, List<Map<String, dynamic>> fiches, Map<String, String> ailleurs) {
+IcadAnalyse analyserIcad(List<IcadAnimal> icad, List<Map<String, dynamic>> fiches, Map<String, String> ailleurs,
+    [Set<String> autresComptes = const {}]) {
   final res = IcadAnalyse();
   // Doublons déjà présents dans le profil : même identification sur deux fiches.
   final parId = <String, List<Map<String, dynamic>>>{};
@@ -181,6 +185,11 @@ IcadAnalyse analyserIcad(List<IcadAnimal> icad, List<Map<String, dynamic>> fiche
       }
     }
     if (fiche == null) {
+      // Cédé, fiche déjà créée par son nouveau propriétaire : on s'y rattache.
+      if (a.dateCession.isNotEmpty && a.acquereur != null && ids.any(autresComptes.contains)) {
+        res.rattachements.add(a);
+        continue;
+      }
       final hors = ids.map((k) => ailleurs[k]).whereType<String>().firstOrNull;
       if (hors != null) {
         res.alertes.add('${a.nom} (${a.puce.isNotEmpty ? 'puce ${a.puce}' : 'tatouage ${a.tatouage}'}) $hors : fiche non créée.');
