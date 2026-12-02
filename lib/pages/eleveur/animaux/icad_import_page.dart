@@ -68,12 +68,22 @@ class _IcadImportPageState extends State<IcadImportPage> {
           fiches[f['id'].toString()] = Map<String, dynamic>.from(f);
         }
       }
-      final puces = icad.map((a) => a.puce).where((p) => p.isNotEmpty).toList();
-      final autres = <String>{};
-      if (puces.isNotEmpty) {
-        for (final x in await _supa.from('animaux').select('id, identification').inFilter('identification', puces)) {
-          if (!fiches.containsKey(x['id'].toString())) autres.add(x['identification'].toString().replaceAll(RegExp(r'\D'), ''));
-        }
+      // Numéros déjà enregistrés hors de ce profil (toute la base, sans tenir
+      // compte des espaces) : autre compte, ou autre profil de votre compte.
+      final ailleurs = <String, String>{};
+      final numeros = {for (final a in icad) ...[icadNormId(a.puce), icadNormId(a.tatouage)]}.where((k) => k.length >= 6).toList();
+      for (var i = 0; i < numeros.length; i += 8) {
+        await Future.wait(numeros.sublist(i, i + 8 > numeros.length ? numeros.length : i + 8).map((k) async {
+          try {
+            final hits = List<Map<String, dynamic>>.from(await _supa.rpc('pm_puce_existante',
+                params: {'p_identification': k, 'p_profile': _pid.isEmpty ? null : _pid}) as List);
+            if (hits.isEmpty || hits.any((h) => fiches.containsKey(h['animal_id'].toString()))) return;
+            final h = hits.first;
+            ailleurs[k] = h['a_vous'] == true
+                ? "est déjà sur votre compte (fiche « ${h['nom'] ?? 'sans nom'} », sur un autre profil)"
+                : 'est déjà enregistré sur un autre compte PetsMatch';
+          } catch (_) {}
+        }));
       }
       // Nom du compte PetsMatch rattaché comme acquéreur (cessions faites dans l'appli).
       final liees = fiches.values.where((f) => (f['uid_acquereur']?.toString() ?? '').isNotEmpty).toList();
@@ -91,10 +101,10 @@ class _IcadImportPageState extends State<IcadImportPage> {
           }
         } catch (_) {}
       }
-      final r = analyserIcad(icad, fiches.values.toList(), autres);
+      final r = analyserIcad(icad, fiches.values.toList(), ailleurs);
       setState(() {
         _analyse = r;
-        _creer..clear()..addAll(r.nouvelles.map((a) => a.cle));
+        _creer..clear()..addAll(r.nouvelles.map((a) => a.cle).where((k) => !r.aVerifier.contains(k)));
         _maj..clear()..addAll([for (final m in r.majs) for (final c in m.changements) '${m.fiche['id']}|${c.champ}']);
       });
     } catch (e) {

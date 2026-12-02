@@ -10,7 +10,7 @@ import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth-context';
 import { useActiveProfile } from '@/hooks/useActiveProfile';
-import { lireCsvIcad, analyser, ligneNouvelle, champsMiseAJour, correctionCompte, entreeRegistre, neALElevage, libelleDate, type Analyse, type FicheExistante, type IcadAnimal } from '@/lib/icad-import';
+import { lireCsvIcad, analyser, cleIcad, normId, ligneNouvelle, champsMiseAJour, correctionCompte, entreeRegistre, neALElevage, libelleDate, type Analyse, type FicheExistante, type IcadAnimal } from '@/lib/icad-import';
 import { apiFetch } from '@/lib/api-fetch';
 
 const TEAL = '#0C5C6C';
@@ -29,7 +29,7 @@ export default function ImportIcadPage() {
   const [bilan, setBilan] = useState<string | null>(null);
   const [erreur, setErreur] = useState('');
 
-  const cle = (a: IcadAnimal) => a.puce || `${a.nom}|${a.dateNaissance}`;
+  const cle = cleIcad;
 
   async function charger(files: File[]) {
     if (!user || !files.length) return;
@@ -45,10 +45,21 @@ export default function ImportIcadPage() {
       const { data: f2 } = await supabase.from('animaux').select(COLS).eq('uid_eleveur', user.uid).eq('profile_id', pid);
       const fiches = new Map<string, FicheExistante>();
       for (const f of [...((f1 ?? []) as FicheExistante[]), ...((f2 ?? []) as FicheExistante[])]) fiches.set(String(f.id), f);
-      const puces = icad.map(a => a.puce).filter(Boolean);
-      const { data: autres } = puces.length ? await supabase.from('animaux').select('id, identification').in('identification', puces) : { data: [] };
-      const pucesAutres = new Set(((autres ?? []) as { id: string; identification: string }[])
-        .filter(x => !fiches.has(String(x.id))).map(x => x.identification.replace(/\D/g, '')));
+      // Numéros déjà enregistrés hors de ce profil (toute la base, sans tenir
+      // compte des espaces) : autre compte, ou autre profil de votre compte.
+      const ailleurs = new Map<string, string>();
+      const numeros = [...new Set(icad.flatMap(a => [normId(a.puce), normId(a.tatouage)]).filter(k => k.length >= 6))];
+      for (let i = 0; i < numeros.length; i += 8) {
+        await Promise.all(numeros.slice(i, i + 8).map(async k => {
+          const { data } = await supabase.rpc('pm_puce_existante', { p_identification: k, p_profile: pid || null });
+          const hit = ((data ?? []) as { animal_id: string; nom: string | null; a_vous: boolean | null }[])
+            .find(h => !fiches.has(String(h.animal_id)));
+          if (!hit || ((data ?? []) as { animal_id: string }[]).some(h => fiches.has(String(h.animal_id)))) return;
+          ailleurs.set(k, hit.a_vous
+            ? `est déjà sur votre compte (fiche « ${hit.nom || 'sans nom'} », sur un autre profil)`
+            : 'est déjà enregistré sur un autre compte PetsMatch');
+        }));
+      }
       // Nom du compte PetsMatch rattaché comme acquéreur (cessions faites dans l'appli).
       const liees = [...fiches.values()].filter(f => f.uid_acquereur);
       if (liees.length) {
@@ -65,9 +76,9 @@ export default function ImportIcadPage() {
           f._compteAcquereur = nomP(p);
         }
       }
-      const r = analyser(icad, [...fiches.values()], pucesAutres);
+      const r = analyser(icad, [...fiches.values()], ailleurs);
       setAnalyse(r);
-      setCreer(new Set(r.nouvelles.map(cle)));
+      setCreer(new Set(r.nouvelles.map(cle).filter(k => !r.aVerifier.has(k))));
       setMaj(new Set(r.majs.flatMap(m => m.changements.map(c => `${m.fiche.id}|${c.champ}`))));
     } catch (e) { setErreur((e as Error).message); }
     setEtat('');

@@ -27,6 +27,8 @@ export interface Changement { champ: string; libelle: string; actuel: string; ic
 export interface MiseAJour { fiche: FicheExistante; icad: IcadAnimal; par: 'puce' | 'nom_naissance'; changements: Changement[] }
 export interface Analyse {
   nouvelles: IcadAnimal[];
+  /** Nouvelles fiches à vérifier (fiche du même nom sans puce) : décochées d'office. */
+  aVerifier: Set<string>;
   majs: MiseAJour[];
   aJour: { fiche: FicheExistante; icad: IcadAnimal }[];
   alertes: string[];
@@ -106,30 +108,64 @@ export function lireCsvIcad(texte: string): IcadAnimal[] {
   }).filter(a => a.puce || a.nom);
 }
 
-/** Compare l'export aux fiches du profil. `pucesAutres` : puces déjà
- *  enregistrées sur d'autres comptes (jamais modifiées). */
-export function analyser(icad: IcadAnimal[], fiches: FicheExistante[], pucesAutres: Set<string>): Analyse {
-  const res: Analyse = { nouvelles: [], majs: [], aJour: [], alertes: [] };
+/** Identification comparable : chiffres et lettres, sans espaces ni casse
+ *  (comme pm_puce_norm en base). */
+export const normId = (s: string | null | undefined) => (s ?? '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+/** Clé d'une ligne I-CAD (case à cocher). */
+export const cleIcad = (a: IcadAnimal) => a.puce || `${a.nom}|${a.dateNaissance}`;
+const ecartJours = (a: string, b: string) => Math.abs(new Date(a).getTime() - new Date(b).getTime()) / 86400000;
+
+/** Compare l'export aux fiches du profil. `ailleurs` : identification
+ *  (normId) → message, pour les animaux déjà enregistrés hors de ce profil
+ *  (autre compte, ou autre profil du compte) — jamais créés en double. */
+export function analyser(icad: IcadAnimal[], fiches: FicheExistante[], ailleurs: Map<string, string>): Analyse {
+  const res: Analyse = { nouvelles: [], aVerifier: new Set(), majs: [], aJour: [], alertes: [] };
+  // Doublons déjà présents dans le profil : même identification sur deux fiches.
+  const parId = new Map<string, FicheExistante[]>();
+  for (const f of fiches) {
+    const k = normId(f.identification);
+    if (k.length >= 6) parId.set(k, [...(parId.get(k) ?? []), f]);
+  }
+  for (const [k, l] of parId) {
+    if (l.length > 1) res.alertes.push(`Doublon dans vos fiches : ${l.map(f => f.nom || 'sans nom').join(', ')} portent le même n° d'identification (${k}). Gardez une seule fiche.`);
+  }
   const vus = new Set<string>();
   for (const a of icad) {
-    if (a.puce && vus.has(a.puce)) continue;
-    if (a.puce) vus.add(a.puce);
-    let fiche = a.puce ? fiches.find(f => chiffres(f.identification) === a.puce) : undefined;
+    const ids = [normId(a.puce), normId(a.tatouage)].filter(k => k.length >= 3);
+    if (ids.some(k => vus.has(k))) continue;
+    ids.forEach(k => vus.add(k));
+    let fiche = ids.length ? fiches.find(f => ids.includes(normId(f.identification))) : undefined;
     let par: MiseAJour['par'] = 'puce';
-    if (!fiche) {
+    if (fiche) {
+      // Même numéro mais ni le nom ni la date de naissance ne collent : erreur
+      // de saisie probable, rien n'est modifié.
+      const autreNom = norm(fiche.nom) !== norm(a.nom);
+      const autreDate = !!a.dateNaissance && !!jour(fiche.date_naissance) && ecartJours(jour(fiche.date_naissance), a.dateNaissance) > 31;
+      if (autreNom && autreDate) {
+        res.alertes.push(`${a.nom} (né le ${fr(a.dateNaissance)}) : la fiche « ${fiche.nom || 'sans nom'} » (née le ${fr(jour(fiche.date_naissance))}) porte le même n° d'identification. Nom et date ne correspondent pas : vérifiez la puce. Rien n'est modifié.`);
+        continue;
+      }
+    } else {
       fiche = fiches.find(f => norm(f.nom) === norm(a.nom) && jour(f.date_naissance) === a.dateNaissance && a.dateNaissance);
       par = 'nom_naissance';
-      if (fiche && chiffres(fiche.identification) && chiffres(fiche.identification) !== a.puce) {
-        res.alertes.push(`${a.nom} (né le ${fr(a.dateNaissance)}) : une fiche porte ce prénom et cette date mais une autre puce (${fiche.identification}). Rien n'est modifié : vérifiez la puce.`);
+      if (fiche && normId(fiche.identification).length >= 3 && !ids.includes(normId(fiche.identification))) {
+        res.alertes.push(`${a.nom} (né le ${fr(a.dateNaissance)}) : une fiche porte ce prénom et cette date mais une autre identification (${fiche.identification}). Rien n'est modifié : vérifiez la puce.`);
         continue;
       }
     }
     if (!fiche) {
-      if (a.puce && pucesAutres.has(a.puce)) {
-        res.alertes.push(`${a.nom} (puce ${a.puce}) est déjà enregistré sur un autre compte PetsMatch : fiche non créée.`);
+      const hors = ids.map(k => ailleurs.get(k)).find(Boolean);
+      if (hors) {
+        res.alertes.push(`${a.nom} (${a.puce ? `puce ${a.puce}` : `tatouage ${a.tatouage}`}) ${hors} : fiche non créée.`);
         continue;
       }
       res.nouvelles.push(a);
+      // Fiche du même nom encore sans identification : sans doute le même animal.
+      const homonyme = fiches.find(f => norm(f.nom) === norm(a.nom) && normId(f.identification).length < 3);
+      if (homonyme) {
+        res.aVerifier.add(cleIcad(a));
+        res.alertes.push(`${a.nom} : une fiche « ${homonyme.nom} » sans puce existe déjà${homonyme.date_naissance ? ` (née le ${fr(jour(homonyme.date_naissance))})` : ''}. C'est peut-être le même animal : complétez sa puce plutôt que d'en créer une seconde (création décochée).`);
+      }
       continue;
     }
     const ch: Changement[] = [];
@@ -138,7 +174,7 @@ export function analyser(icad: IcadAnimal[], fiches: FicheExistante[], pucesAutr
       if (norm(actuel) === norm(icadV)) return;
       ch.push({ champ, libelle, actuel: actuel || '—', icad: icadV, valeur });
     };
-    if (!chiffres(fiche.identification)) ajoute('identification', 'Puce', fiche.identification, a.puce);
+    if (normId(fiche.identification).length < 3) ajoute('identification', 'Puce', fiche.identification, a.puce);
     ajoute('nom', 'Nom', fiche.nom, a.nom);
     ajoute('sexe', 'Sexe', fiche.sexe === 'male' ? 'Mâle' : fiche.sexe === 'femelle' ? 'Femelle' : fiche.sexe,
       a.sexe === 'male' ? 'Mâle' : a.sexe === 'femelle' ? 'Femelle' : '', a.sexe);

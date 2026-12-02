@@ -10,9 +10,9 @@ class IcadAcquereur {
 }
 
 class IcadAnimal {
-  final String puce, nom, espece, sexe, race, couleur, dateNaissance, dateEntree, dateCession;
+  final String puce, tatouage, nom, espece, sexe, race, couleur, dateNaissance, dateEntree, dateCession;
   final IcadAcquereur? acquereur;
-  const IcadAnimal({required this.puce, required this.nom, required this.espece, required this.sexe, required this.race,
+  const IcadAnimal({required this.puce, this.tatouage = '', required this.nom, required this.espece, required this.sexe, required this.race,
       required this.couleur, required this.dateNaissance, required this.dateEntree, required this.dateCession, this.acquereur});
   String get cle => puce.isNotEmpty ? puce : '$nom|$dateNaissance';
 }
@@ -33,6 +33,8 @@ class IcadMiseAJour {
 
 class IcadAnalyse {
   final nouvelles = <IcadAnimal>[];
+  /// Nouvelles fiches à vérifier (fiche du même nom sans puce) : décochées d'office.
+  final aVerifier = <String>{};
   final majs = <IcadMiseAJour>[];
   final aJour = <Map<String, dynamic>>[];
   final alertes = <String>[];
@@ -45,6 +47,9 @@ String _norm(Object? s) {
   return t;
 }
 String _chiffres(Object? s) => (s?.toString() ?? '').replaceAll(RegExp(r'\D'), '');
+/// Identification comparable : chiffres et lettres, sans espaces ni casse
+/// (comme pm_puce_norm en base).
+String icadNormId(Object? s) => (s?.toString() ?? '').replaceAll(RegExp(r'[^0-9A-Za-z]'), '').toUpperCase();
 String _jour(Object? s) { final t = s?.toString() ?? ''; return t.length >= 10 ? t.substring(0, 10) : t; }
 String _casse(String s) => s.toLowerCase().replaceAllMapped(RegExp(r"(^|[\s\-'])(\S)"), (m) => '${m[1]}${m[2]!.toUpperCase()}');
 String _casseLibelle(String s) => s.isEmpty ? '' : s[0].toUpperCase() + s.substring(1).toLowerCase();
@@ -97,7 +102,7 @@ List<IcadAnimal> lireCsvIcad(String texte) {
   final iPuce = col(['Insert', 'Transpondeur', 'Puce']), iNom = col(['Nom']), iEsp = col(['Espèce']), iSexe = col(['Sexe']),
       iRace = col(['Race']), iRobe = col(['Robe']), iNais = col(['Date de naissance']), iEnt = col(['Date entrée']),
       iCes = col(['Date cession']), iDet = col(['Nom et prénom']), iAdr = col(['Adresse du détenteur']),
-      iMail = col(['Email du détenteur']), iTel = col(['Téléphone du détenteur']);
+      iMail = col(['Email du détenteur']), iTel = col(['Téléphone du détenteur']), iTat = col(['Tatouage']);
   if (iPuce < 0 || iNom < 0) {
     throw const FormatException("Fichier non reconnu : ce n'est pas un export I-CAD (colonnes « Insert » et « Nom » absentes).");
   }
@@ -111,7 +116,7 @@ List<IcadAnimal> lireCsvIcad(String texte) {
     final mots = det.split(RegExp(r'\s+')).where((m) => m.isNotEmpty).toList();
     final esp = _norm(v(iEsp));
     final a = IcadAnimal(
-      puce: _chiffres(v(iPuce)), nom: _casse(v(iNom)),
+      puce: _chiffres(v(iPuce)), tatouage: v(iTat).trim(), nom: _casse(v(iNom)),
       espece: esp.isEmpty ? 'chien' : esp,
       sexe: sexe.startsWith('m') ? 'male' : sexe.startsWith('f') ? 'femelle' : '',
       race: _casse(v(iRace)), couleur: _casseLibelle(v(iRobe)),
@@ -126,27 +131,69 @@ List<IcadAnimal> lireCsvIcad(String texte) {
   return out;
 }
 
-IcadAnalyse analyserIcad(List<IcadAnimal> icad, List<Map<String, dynamic>> fiches, Set<String> pucesAutres) {
+/// Compare l'export aux fiches du profil. [ailleurs] : identification
+/// (icadNormId) → message, pour les animaux déjà enregistrés hors de ce
+/// profil (autre compte, ou autre profil du compte) — jamais créés en double.
+IcadAnalyse analyserIcad(List<IcadAnimal> icad, List<Map<String, dynamic>> fiches, Map<String, String> ailleurs) {
   final res = IcadAnalyse();
+  // Doublons déjà présents dans le profil : même identification sur deux fiches.
+  final parId = <String, List<Map<String, dynamic>>>{};
+  for (final f in fiches) {
+    final k = icadNormId(f['identification']);
+    if (k.length >= 6) parId.putIfAbsent(k, () => []).add(f);
+  }
+  parId.forEach((k, l) {
+    if (l.length > 1) {
+      res.alertes.add("Doublon dans vos fiches : ${l.map((f) => (f['nom']?.toString() ?? '').isEmpty ? 'sans nom' : f['nom']).join(', ')} "
+          "portent le même n° d'identification ($k). Gardez une seule fiche.");
+    }
+  });
+  int ecartJours(String a, String b) {
+    final x = DateTime.tryParse(a), y = DateTime.tryParse(b);
+    return x == null || y == null ? 0 : x.difference(y).inDays.abs();
+  }
   final vus = <String>{};
   for (final a in icad) {
-    if (a.puce.isNotEmpty && !vus.add(a.puce)) continue;
-    var fiche = a.puce.isEmpty ? null : fiches.where((f) => _chiffres(f['identification']) == a.puce).firstOrNull;
+    final ids = [icadNormId(a.puce), icadNormId(a.tatouage)].where((k) => k.length >= 3).toList();
+    if (ids.any(vus.contains)) continue;
+    vus.addAll(ids);
+    var fiche = ids.isEmpty ? null : fiches.where((f) => ids.contains(icadNormId(f['identification']))).firstOrNull;
     var parPuce = true;
-    if (fiche == null && a.dateNaissance.isNotEmpty) {
+    if (fiche != null) {
+      // Même numéro mais ni le nom ni la date de naissance ne collent : erreur
+      // de saisie probable, rien n'est modifié.
+      final autreNom = _norm(fiche['nom']) != _norm(a.nom);
+      final dFiche = _jour(fiche['date_naissance']);
+      final autreDate = a.dateNaissance.isNotEmpty && dFiche.isNotEmpty && ecartJours(dFiche, a.dateNaissance) > 31;
+      if (autreNom && autreDate) {
+        res.alertes.add("${a.nom} (né le ${icadDate(a.dateNaissance)}) : la fiche « ${fiche['nom'] ?? 'sans nom'} » (née le ${icadDate(dFiche)}) "
+            "porte le même n° d'identification. Nom et date ne correspondent pas : vérifiez la puce. Rien n'est modifié.");
+        continue;
+      }
+    } else if (a.dateNaissance.isNotEmpty) {
       fiche = fiches.where((f) => _norm(f['nom']) == _norm(a.nom) && _jour(f['date_naissance']) == a.dateNaissance).firstOrNull;
       parPuce = false;
-      if (fiche != null && _chiffres(fiche['identification']).isNotEmpty && _chiffres(fiche['identification']) != a.puce) {
-        res.alertes.add('${a.nom} (né le ${icadDate(a.dateNaissance)}) : une fiche porte ce prénom et cette date mais une autre puce '
+      final idFiche = fiche == null ? '' : icadNormId(fiche['identification']);
+      if (fiche != null && idFiche.length >= 3 && !ids.contains(idFiche)) {
+        res.alertes.add('${a.nom} (né le ${icadDate(a.dateNaissance)}) : une fiche porte ce prénom et cette date mais une autre identification '
             '(${fiche['identification']}). Rien n\'est modifié : vérifiez la puce.');
         continue;
       }
     }
     if (fiche == null) {
-      if (a.puce.isNotEmpty && pucesAutres.contains(a.puce)) {
-        res.alertes.add('${a.nom} (puce ${a.puce}) est déjà enregistré sur un autre compte PetsMatch : fiche non créée.');
-      } else {
-        res.nouvelles.add(a);
+      final hors = ids.map((k) => ailleurs[k]).whereType<String>().firstOrNull;
+      if (hors != null) {
+        res.alertes.add('${a.nom} (${a.puce.isNotEmpty ? 'puce ${a.puce}' : 'tatouage ${a.tatouage}'}) $hors : fiche non créée.');
+        continue;
+      }
+      res.nouvelles.add(a);
+      // Fiche du même nom encore sans identification : sans doute le même animal.
+      final homonyme = fiches.where((f) => _norm(f['nom']) == _norm(a.nom) && icadNormId(f['identification']).length < 3).firstOrNull;
+      if (homonyme != null) {
+        res.aVerifier.add(a.cle);
+        final dn = _jour(homonyme['date_naissance']);
+        res.alertes.add("${a.nom} : une fiche « ${homonyme['nom']} » sans puce existe déjà${dn.isNotEmpty ? ' (née le ${icadDate(dn)})' : ''}. "
+            "C'est peut-être le même animal : complétez sa puce plutôt que d'en créer une seconde (création décochée).");
       }
       continue;
     }
@@ -157,7 +204,7 @@ IcadAnalyse analyserIcad(List<IcadAnimal> icad, List<Map<String, dynamic>> fiche
       ch.add(IcadChangement(champ, libelle, act.isEmpty ? '—' : act, icadV, valeur ?? icadV));
     }
     String sx(Object? s) => s == 'male' ? 'Mâle' : s == 'femelle' ? 'Femelle' : (s?.toString() ?? '');
-    if (_chiffres(fiche['identification']).isEmpty) ajoute('identification', 'Puce', fiche['identification'], a.puce);
+    if (icadNormId(fiche['identification']).length < 3) ajoute('identification', 'Puce', fiche['identification'], a.puce);
     ajoute('nom', 'Nom', fiche['nom'], a.nom);
     ajoute('sexe', 'Sexe', sx(fiche['sexe']), sx(a.sexe), a.sexe);
     ajoute('race', 'Race', fiche['race'], a.race);
