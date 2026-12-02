@@ -6,6 +6,11 @@ export interface ContactAcquereur {
   tel?: string;
   email?: string;
   adresse?: string;
+  /** Acquéreur personne morale (élevage, refuge, société) : la structure ;
+   *  prenom / nom désignent alors son représentant. */
+  raison_sociale?: string;
+  siret?: string;
+  rna?: string;
 }
 
 export interface ContactAcquereurResult {
@@ -76,6 +81,7 @@ export async function fetchContactAcquereur(a: AnimalRef): Promise<ContactAcquer
     if (manuel) {
       put('prenom', manuel.prenom); put('nom', manuel.nom);
       put('tel', manuel.tel); put('email', manuel.email); put('adresse', manuel.adresse);
+      put('raison_sociale', manuel.raison_sociale); put('siret', manuel.siret); put('rna', manuel.rna);
     }
   }
 
@@ -86,8 +92,10 @@ export async function fetchContactAcquereur(a: AnimalRef): Promise<ContactAcquer
     .order('created_at', { ascending: false })
     .limit(1).maybeSingle();
   const m = (doc?.metadata ?? {}) as Record<string, unknown>;
+  put('raison_sociale', m.acquereur_raison_sociale);
+  put('siret', m.acquereur_siret); put('rna', m.acquereur_rna);
   put('prenom', m.acquereur_prenom);
-  put('nom', m.acquereur_nom_famille ?? m.acquereur_nom);
+  put('nom', m.acquereur_nom_famille ?? (m.acquereur_raison_sociale ? undefined : m.acquereur_nom));
   put('tel', m.acquereur_tel);
   put('email', m.acquereur_email);
   put('adresse', [m.acquereur_adresse, [m.acquereur_cp, m.acquereur_ville].filter(Boolean).join(' ')]
@@ -120,7 +128,8 @@ export async function fetchContactAcquereur(a: AnimalRef): Promise<ContactAcquer
     put('tel', cert.acquereur_telephone); put('email', cert.acquereur_email); put('adresse', cert.acquereur_adresse);
   }
 
-  put('nom', a.destinataire_nom);
+  // Personne morale : destinataire_nom = nom de la structure, pas de la personne.
+  if (!c.raison_sociale) put('nom', a.destinataire_nom);
   if (!c.adresse || !cpRe.test(c.adresse)) {
     const { data: an } = await supabase.from('animaux')
       .select('destinataire_adresse').eq('id', a.id).maybeSingle();

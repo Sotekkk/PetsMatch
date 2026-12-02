@@ -24,6 +24,8 @@ interface Animal {
   provenance_adresse?: string;
   destinataire_qualite?: string;
   destinataire_nom?: string;
+  /** Acquéreur personne morale : représentant, SIRET / RNA (notes du mouvement). */
+  destinataire_complement?: string;
   destinataire_adresse?: string;
   cause_mort?: string;
   circonstances_deces?: string | null;
@@ -48,6 +50,7 @@ interface Mouvement {
   destinataire_adresse?: string | null;
   cause_mort?: string | null;
   circonstances_deces?: string | null;
+  notes?: string | null;
   eleveur_profile_id?: string | null;
 }
 
@@ -90,6 +93,7 @@ function resolveForViewer(doc: Animal, mouvements: Mouvement[], myUid: string): 
     resolved.destinataire_qualite = last.destinataire_qualite ?? undefined;
     resolved.destinataire_nom = last.destinataire_nom ?? undefined;
     resolved.destinataire_adresse = last.destinataire_adresse ?? undefined;
+    resolved.destinataire_complement = causeMort ? undefined : (last.notes ?? undefined);
     resolved.cause_mort = causeMort;
     resolved.circonstances_deces = last.circonstances_deces ?? doc.circonstances_deces ?? undefined;
     const entreesAvant = mine.filter(m => m.type === 'entree' && (m.date_mouvement ?? '') <= (last.date_mouvement ?? ''));
@@ -177,7 +181,7 @@ export function RegistreEntreeSortieComponent({ isAssociation = false }: { isAss
         supabase.from('animaux').select(cols).eq('uid_eleveur', user.uid).or(assoCond).order('date_entree', { ascending: false }),
         supabase.from('animaux').select(cols).eq('uid_acquereur', user.uid).neq('uid_eleveur', user.uid),
         supabase.from('registre_mouvements')
-          .select('animal_id, type, date_mouvement, provenance_qualite, provenance_nom, provenance_adresse, destinataire_qualite, destinataire_nom, destinataire_adresse, cause_mort, circonstances_deces, eleveur_profile_id')
+          .select('animal_id, type, date_mouvement, provenance_qualite, provenance_nom, provenance_adresse, destinataire_qualite, destinataire_nom, destinataire_adresse, cause_mort, circonstances_deces, notes, eleveur_profile_id')
           .eq('uid_eleveur', user.uid),
       ]);
       // Multi-profil : un même compte (élevage + association) partage l'uid —
@@ -241,7 +245,7 @@ export function RegistreEntreeSortieComponent({ isAssociation = false }: { isAss
       a.provenance_nom ?? '', a.provenance_adresse ?? '',
       fmtDate(a.date_sortie),
       DEST_LABELS[a.destinataire_qualite ?? ''] ?? a.destinataire_qualite ?? '',
-      a.destinataire_nom ?? '', a.destinataire_adresse ?? '',
+      [a.destinataire_nom, a.destinataire_complement].filter(Boolean).join(' — '), a.destinataire_adresse ?? '',
       MORT_LABELS[a.cause_mort ?? ''] ?? a.cause_mort ?? '',
       a.circonstances_deces ?? '',
       a.importation_ref ?? '',
@@ -397,6 +401,7 @@ export function RegistreEntreeSortieComponent({ isAssociation = false }: { isAss
                     ['Date de sortie', fmtDate(selected.date_sortie)],
                     ['Destinataire', DEST_LABELS[selected.destinataire_qualite ?? ''] ?? selected.destinataire_qualite],
                     ['Nom destinataire', selected.destinataire_nom],
+                    ['Précisions destinataire', selected.destinataire_complement],
                     ['Adresse destinataire', selected.destinataire_adresse],
                   ] : []),
                   ...(selected.statut === 'decede' ? [

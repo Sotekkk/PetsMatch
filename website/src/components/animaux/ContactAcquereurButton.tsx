@@ -76,7 +76,7 @@ export default function ContactAcquereurButton({ animal, className = '', variant
   }
 
   const nomComplet = contact ? [contact.prenom, contact.nom].filter(Boolean).join(' ') : '';
-  const aucune = !!contact && !nomComplet && !contact.tel && !contact.email && !contact.adresse;
+  const aucune = !!contact && !nomComplet && !contact.raison_sociale && !contact.tel && !contact.email && !contact.adresse;
 
   return (
     <>
@@ -133,6 +133,10 @@ export default function ContactAcquereurButton({ animal, className = '', variant
             {erreur && <p className="text-xs text-red-600 mb-2" role="alert">{erreur}</p>}
             {editing ? (
               <div className="space-y-2 mb-4">
+                {(contact?.raison_sociale || form.raison_sociale) && (
+                  <input value={form.raison_sociale ?? ''} onChange={e => setForm(f => ({ ...f, raison_sociale: e.target.value }))}
+                    placeholder="Raison sociale" className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm" />
+                )}
                 <div className="grid grid-cols-2 gap-2">
                   <input value={form.prenom ?? ''} onChange={e => setForm(f => ({ ...f, prenom: e.target.value }))}
                     placeholder="Prénom" className="border border-gray-200 rounded-xl px-3 py-2 text-sm" />
@@ -160,7 +164,10 @@ export default function ContactAcquereurButton({ animal, className = '', variant
               <p className="text-sm text-gray-500 mb-4">{reserve && !reservationId ? 'Aucune réservation active pour cet animal.' : 'Aucune coordonnée enregistrée pour cet animal.'}</p>
             ) : (
               <div className="rounded-xl bg-gray-50 border border-gray-200 p-3 text-sm space-y-1 mb-4">
-                {nomComplet && <p><span className="text-gray-500">Nom : </span>{nomComplet}</p>}
+                {contact.raison_sociale && <p><span className="text-gray-500">Structure : </span>{contact.raison_sociale}</p>}
+                {nomComplet && <p><span className="text-gray-500">{contact.raison_sociale ? 'Représentant : ' : 'Nom : '}</span>{nomComplet}</p>}
+                {contact.siret && <p><span className="text-gray-500">SIRET : </span>{contact.siret}</p>}
+                {contact.rna && <p><span className="text-gray-500">RNA : </span>{contact.rna}</p>}
                 {contact.tel && <p><span className="text-gray-500">Téléphone : </span><a href={`tel:${contact.tel}`} className="hover:underline">{contact.tel}</a></p>}
                 {contact.email && <p><span className="text-gray-500">Email : </span><a href={`mailto:${contact.email}`} className="hover:underline break-all">{contact.email}</a></p>}
                 {contact.adresse && (

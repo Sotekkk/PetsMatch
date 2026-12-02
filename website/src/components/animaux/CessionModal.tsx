@@ -8,6 +8,7 @@ import { factureVentePdfBlob } from '@/lib/facture-vente';
 import { resolveAcquereurProfileId } from '@/lib/acquereur-profile';
 import { trouverUtilisateurParEmail } from '@/lib/user-lookup';
 import { adresseComplete } from '@/lib/contact-acquereur';
+import { contactDepuisIdentite, erreurIdentite, estPersonneMorale, identiteDepuisAncienne, libellesIdentite, mentionsComplementaires, nomAffiche, type IdentiteAcquereur, type TypePersonne } from '@/lib/acquereur-identite';
 import LienDocument from '@/components/LienDocument';
 import CertificatEngagementSection, { alerteEngagement, type CertEngagement } from '@/components/animaux/CertificatEngagementSection';
 interface Animal {
@@ -135,9 +136,17 @@ export default function CessionModal({ animal, uid, profileId, eleveurInfo, onCl
   const adressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Détails
-  const [qualite, setQualite]       = useState(associationSeulement ? 'refuge' : (reservation?.qualite || 'particulier'));
-  const [prenom, setPrenom]         = useState(reservation?.prenom ?? '');
-  const [nom, setNom]               = useState(reservation?.nom ?? '');
+  const qualiteInitiale = associationSeulement ? 'refuge' : (reservation?.qualite || 'particulier');
+  const identiteInitiale = identiteDepuisAncienne(qualiteInitiale, reservation?.prenom, reservation?.nom);
+  const [qualite, setQualite]       = useState(qualiteInitiale);
+  // « Autre » : personne physique ou morale. Éleveur / refuge : toujours une
+  // structure — prenom / nom désignent alors son responsable ou représentant.
+  const [typeAutre, setTypeAutre]   = useState<TypePersonne>('physique');
+  const [raisonSociale, setRaisonSociale] = useState(identiteInitiale.raisonSociale);
+  const [siret, setSiret]           = useState('');
+  const [rna, setRna]               = useState('');
+  const [prenom, setPrenom]         = useState(identiteInitiale.prenom);
+  const [nom, setNom]               = useState(identiteInitiale.nom);
   const [email, setEmail]           = useState(reservation?.email ?? '');
   const [tel, setTel]               = useState(reservation?.tel ?? '');
   const [adresse, setAdresse]       = useState(reservation?.adresse ?? '');
@@ -237,16 +246,18 @@ export default function CessionModal({ animal, uid, profileId, eleveurInfo, onCl
 
   function openContratCreation(formType: 'contrat_vente' | 'certificat_cession' = 'contrat_vente') {
     // Pré-remplit l'animal et l'acheteur dans la page contrat via localStorage
-    const isElv = selectedUserData?.is_elevage === true;
+    // Personne morale : la structure est l'acquéreur, prénom / nom = son représentant.
     localStorage.setItem('cession_prefill', JSON.stringify({
       animal_id:          animal.id,
       animal_nom:         animal.nom ?? '',
       form_type:          formType,
-      acq_is_eleveur:     isElv,
-      acq_raison_sociale: isElv ? (selectedUserData?.name_elevage as string ?? '') : '',
-      acq_siret:          isElv ? (selectedUserData?.siret as string ?? '') : '',
-      acq_prenom:         (selectedUserData?.firstname as string ?? ''),
-      acq_nom_famille:    (selectedUserData?.lastname as string ?? ''),
+      acq_qualite:        qualite,
+      acq_is_eleveur:     morale,
+      acq_raison_sociale: morale ? raisonSociale.trim() : '',
+      acq_siret:          morale ? siret.trim() : '',
+      acq_rna:            morale ? rna.trim() : '',
+      acq_prenom:         prenom.trim(),
+      acq_nom_famille:    nom.trim(),
       acq_email:          email.trim(),
       acq_tel:            tel.trim(),
       acq_adresse:        adresse.trim(),
@@ -275,7 +286,7 @@ export default function CessionModal({ animal, uid, profileId, eleveurInfo, onCl
     return data?.email as string | undefined;
   }
 
-  const CONTACT_FIELDS = 'uid, firstname, lastname, nom, profile_type, avatar_url, phone_number, adresse, rue, ville, code_postal, numero_elevage, siret, email_contact';
+  const CONTACT_FIELDS = 'uid, firstname, lastname, nom, profile_type, avatar_url, phone_number, adresse, rue, ville, code_postal, numero_elevage, siret, rna, email_contact';
 
   /** Profil de [uidVal] du type voulu (particulier/association/éleveur) —
    * pas forcément le profil `is_main` trouvé par la recherche, qui peut
@@ -297,9 +308,10 @@ export default function CessionModal({ animal, uid, profileId, eleveurInfo, onCl
    * actuellement choisie (particulier/association/éleveur) — appelé à la
    * sélection d'un utilisateur ET quand la qualité change ensuite, pour
    * que les coordonnées reflètent toujours le bon profil. */
-  async function applyContactForQualite(uidVal: string, nomFallback?: string) {
-    const wantedType = profileTypeForQualite(qualite);
+  async function applyContactForQualite(uidVal: string, nomFallback?: string, q: string = qualite) {
+    const wantedType = profileTypeForQualite(q);
     const isElv = wantedType === 'eleveur';
+    const structure = wantedType !== 'particulier';
     const [prof, loginEmail] = await Promise.all([
       fetchContactProfile(uidVal, wantedType),
       loginEmailForUid(uidVal),
@@ -315,11 +327,15 @@ export default function CessionModal({ animal, uid, profileId, eleveurInfo, onCl
     setSelectedUserData(data);
     const fn = (prof?.firstname as string ?? '').trim();
     const ln = (prof?.lastname as string ?? '').trim();
-    const displayNom = isElv ? (nomProfil || 'Utilisateur PetsMatch') : (`${fn} ${ln}`.trim() || nomProfil || 'Utilisateur PetsMatch');
+    const displayNom = structure ? (nomProfil || 'Utilisateur PetsMatch') : (`${fn} ${ln}`.trim() || nomProfil || 'Utilisateur PetsMatch');
     setSearchResult(prev => ({ uid: uidVal, nom: displayNom, photo: prev?.photo }));
-    if (isElv) {
-      setPrenom('');
-      setNom(nomProfil || 'Utilisateur PetsMatch');
+    if (structure) {
+      // Élevage / association : la structure, son responsable, ses numéros.
+      setRaisonSociale(nomProfil);
+      setPrenom(fn);
+      setNom(ln);
+      setSiret(((prof?.siret as string) ?? '').trim());
+      setRna(wantedType === 'association' ? ((prof?.rna as string) ?? '').trim() : '');
     } else {
       setPrenom(fn);
       setNom(ln || nomProfil || 'Utilisateur PetsMatch');
@@ -340,8 +356,26 @@ export default function CessionModal({ animal, uid, profileId, eleveurInfo, onCl
    * utilisateur PetsMatch a déjà été sélectionné en étape acquéreur — sans
    * ça les coordonnées restaient celles du profil trouvé initialement. */
   function onQualiteChange(q: string) {
+    if (q === qualite) return;
+    const avantMorale = estPersonneMorale(identite);
+    const apresMorale = estPersonneMorale({ qualite: q, typePersonne: typeAutre });
     setQualite(q);
-    if (searchResult?.uid) applyContactForQualite(searchResult.uid, searchResult.nom);
+    if (searchResult?.uid) { applyContactForQualite(searchResult.uid, searchResult.nom, q); return; }
+    changerTypePersonne(avantMorale, apresMorale);
+  }
+
+  /** Passage physique <-> morale en saisie manuelle : le nom saisi comme
+   * identité principale suit (nom de la personne <-> nom de la structure). */
+  function changerTypePersonne(avantMorale: boolean, apresMorale: boolean) {
+    if (avantMorale === apresMorale) return;
+    if (apresMorale && !raisonSociale.trim() && !prenom.trim() && nom.trim()) { setRaisonSociale(nom.trim()); setNom(''); }
+    if (!apresMorale && !nom.trim() && !prenom.trim() && raisonSociale.trim()) setNom(raisonSociale.trim());
+  }
+
+  function onTypeAutreChange(t: TypePersonne) {
+    if (t === typeAutre) return;
+    setTypeAutre(t);
+    changerTypePersonne(t === 'physique', t === 'morale');
   }
 
   /** Cession depuis une réservation : les anciennes réservations (avant la
@@ -360,13 +394,17 @@ export default function CessionModal({ animal, uid, profileId, eleveurInfo, onCl
       let fn = '', ln = '', addr = '';
       if (reservation.uid_acquereur) {
         const prof = await fetchContactProfile(reservation.uid_acquereur, wantedType);
-        if (wantedType !== 'eleveur') {
-          fn = ((prof?.firstname as string) ?? '').trim();
-          ln = ((prof?.lastname as string) ?? '').trim();
-        }
+        fn = ((prof?.firstname as string) ?? '').trim();
+        ln = ((prof?.lastname as string) ?? '').trim();
         addr = adresseComplete(prof?.adresse, prof?.code_postal, prof?.ville, prof?.rue);
+        if (wantedType !== 'particulier' && prof) {
+          const structure = ((prof.nom as string) ?? '').trim();
+          if (structure) setRaisonSociale(r => r.trim() ? r : structure);
+          setSiret(s => s || ((prof.siret as string) ?? '').trim());
+          if (wantedType === 'association') setRna(v => v || ((prof.rna as string) ?? '').trim());
+        }
       }
-      if (wantedType !== 'eleveur' && (!fn || !ln || !addr)) {
+      if (wantedType === 'particulier' && (!fn || !ln || !addr)) {
         const { data: cert } = await supabase.from('certificats_engagement')
           .select('acquereur_prenom, acquereur_nom, acquereur_adresse')
           .eq('animal_id', animal.id).eq('cedant_uid', uid)
@@ -487,7 +525,11 @@ export default function CessionModal({ animal, uid, profileId, eleveurInfo, onCl
     }
   }
 
-  const nomComplet = [prenom.trim(), nom.trim()].filter(Boolean).join(' ');
+  const identite: IdentiteAcquereur = { qualite, typePersonne: typeAutre, prenom, nom, raisonSociale, siret, rna, email, tel, adresse };
+  const morale = estPersonneMorale(identite);
+  const lib = libellesIdentite(qualite, typeAutre);
+  // Identité principale : la structure pour une personne morale.
+  const nomComplet = nomAffiche(identite);
 
   async function genererFacture() {
     const montant = parseFloat((prix || '').replace(',', '.')) || 0;
@@ -557,8 +599,8 @@ export default function CessionModal({ animal, uid, profileId, eleveurInfo, onCl
           total_tva: Number(tvaMontant.toFixed(2)),
           total_ttc: montant,
           regime_tva: tvaTaux > 0 ? 'normal' : 'franchise',
-          nom_client: nom.trim(),
-          prenom_client: prenom.trim() || null,
+          nom_client: morale ? nomComplet : nom.trim(),
+          prenom_client: morale ? null : (prenom.trim() || null),
           email_client: email.trim() || null,
           telephone_client: tel.trim() || null,
           rue_client: cpMatch ? adresse.trim().slice(0, cpMatch.index).trim() : adresse.trim() || null,
@@ -586,7 +628,8 @@ export default function CessionModal({ animal, uid, profileId, eleveurInfo, onCl
   }
 
   async function save() {
-    if (!nomComplet && !searchResult) { setError('Le nom de l\'acquéreur est requis.'); return; }
+    const errIdentite = erreurIdentite(identite, { reCession: isReCession });
+    if (errIdentite) { setError(errIdentite); return; }
     if (!dateCession) { setError('La date de cession est requise.'); return; }
     // Chien / chat : alerte non bloquante sur le certificat d'engagement (miroir appli).
     const alerteEng = alerteEngagement(certsEngagement, animal.espece, dateCession);
@@ -620,9 +663,8 @@ Céder quand même ?`)) return;
         // Seule trace du téléphone / email de l'acquéreur pour une cession
         // faite sur le site (l'app les met dans `cessions`) : lus par le
         // bouton « Coordonnées » des cartes cédées.
-        acquereur_contact_manuel: Object.fromEntries(Object.entries({
-          prenom: prenom.trim(), nom: nom.trim(), tel: tel.trim(), email: email.trim(), adresse: adresse.trim(),
-        }).filter(([, v]) => v)),
+        // Personne morale : structure, représentant, SIRET / RNA.
+        acquereur_contact_manuel: contactDepuisIdentite(identite),
         uid_acquereur:          searchResult?.uid ?? null,
         ...(acqProfileId ? { profile_id_acquereur: acqProfileId } : {}),
         cession_contrat_url:    finalContratUrl,
@@ -652,6 +694,8 @@ Céder quand même ?`)) return;
         destinataire_qualite:  qualite,
         destinataire_nom:      nomComplet || null,
         destinataire_adresse:  adresse.trim() || null,
+        // Personne morale : représentant et numéros d'immatriculation.
+        ...(mentionsComplementaires(identite) ? { notes: mentionsComplementaires(identite) } : {}),
       });
       // Entrée pour l'acquéreur s'il a un compte éleveur ou association
       if (acqUid && (qualite === 'eleveur' || qualite === 'refuge')) {
@@ -712,7 +756,7 @@ Céder quand même ?`)) return;
         await supabase.from('notifications').insert({
           uid:   searchResult.uid,
           type:  'cession_animal',
-          title: `🐾 Animal reçu : ${animal.nom ?? 'Animal'}`,
+          title: `Animal reçu : ${animal.nom ?? 'Animal'}`,
           body:  `${eleveurInfo.nom} vous a cédé ${animal.nom ?? 'un animal'}. Consultez vos animaux pour voir sa fiche.`,
           ...(acqProfile?.id ? { profile_id: acqProfile.id } : {}),
           data:  { animalId: animal.id },
@@ -736,14 +780,13 @@ Céder quand même ?`)) return;
 
   const cessionData: CessionData = { qualite, nom: nomComplet, email, tel, adresse, dateCession, prix, notes, uid_acquereur: searchResult?.uid ?? null };
 
-  // Cession éleveur : prénom + nom + email + téléphone + adresse obligatoires.
+  // Champs exigés selon la qualité (acquereur-identite.ts, miroir appli).
   const reqMark = isReCession ? '' : ' *';
   // Adresse postale complète : rue + code postal + ville (miroir appli : _adresseComplete).
   const adresseIncomplete = !!adresse.trim() && !/\b\d{4,5}\b/.test(adresse);
-  const detailsValid = !!dateCession && !!nom.trim() && (isReCession || (
-    !!prenom.trim() && !!email.trim() && !!tel.trim() && !!adresse.trim() && !adresseIncomplete &&
-    (!sterilRequise || (parseInt(sterilAgeMois, 10) || 0) > 0)
-  ));
+  const erreurDetails = erreurIdentite(identite, { reCession: isReCession });
+  const detailsValid = !!dateCession && !erreurDetails &&
+    (isReCession || !sterilRequise || (parseInt(sterilAgeMois, 10) || 0) > 0);
 
   // Pas de cession sans identification : saisie d'abord, enregistrée sur la fiche.
   // (Sauf abandon d'un particulier à une association : le refuge l'identifie.)
@@ -790,7 +833,7 @@ Céder quand même ?`)) return;
         <div className="sticky top-0 bg-white border-b border-gray-100 px-5 py-4 flex items-center justify-between rounded-t-3xl sm:rounded-t-2xl">
           <div>
             <h2 className="text-base font-bold text-[#1F2A2E]" style={{ fontFamily: 'Galey,sans-serif' }}>
-              🤝 Céder {animal.nom ?? 'cet animal'}
+              Céder {animal.nom ?? 'cet animal'}
             </h2>
             <p className="text-xs text-gray-400 mt-0.5">
               {step === 'acquéreur' ? 'Étape 1/3 — Acquéreur' : step === 'details' ? 'Étape 2/3 — Détails' : 'Étape 3/3 — Documents'}
@@ -827,7 +870,7 @@ Céder quand même ?`)) return;
                       className="w-full flex items-center gap-3 px-4 py-3 hover:bg-[#0C5C6C]/5 border-b border-gray-100 last:border-0 transition-colors text-left">
                       {r.photo
                         ? <img src={r.photo} className="w-8 h-8 rounded-full object-cover flex-shrink-0" alt="" />
-                        : <div className="w-8 h-8 rounded-full bg-[#0C5C6C]/10 flex items-center justify-center text-sm flex-shrink-0">🐾</div>}
+                        : <div className="w-8 h-8 rounded-full bg-[#0C5C6C]/10 flex items-center justify-center text-xs font-bold text-[#0C5C6C] flex-shrink-0">{r.nom.charAt(0).toUpperCase()}</div>}
                       <span className="text-sm font-semibold text-[#1F2A2E]">{r.nom}</span>
                     </button>
                   ))}
@@ -840,10 +883,10 @@ Céder quand même ?`)) return;
                     <div className="flex items-center gap-3">
                       {searchResult.photo
                         ? <img src={searchResult.photo} className="w-10 h-10 rounded-full object-cover" alt="" />
-                        : <div className="w-10 h-10 rounded-full bg-[#0C5C6C]/10 flex items-center justify-center text-lg">🐾</div>}
+                        : <div className="w-10 h-10 rounded-full bg-[#0C5C6C]/10 flex items-center justify-center text-sm font-bold text-[#0C5C6C]">{searchResult.nom.charAt(0).toUpperCase()}</div>}
                       <div>
                         <p className="text-sm font-bold text-[#1F2A2E]">{searchResult.nom}</p>
-                        <p className="text-xs text-[#0C5C6C]">✓ Utilisateur PetsMatch trouvé</p>
+                        <p className="text-xs text-[#0C5C6C]">Utilisateur PetsMatch trouvé</p>
                       </div>
                     </div>
                   ) : (
@@ -861,7 +904,7 @@ Céder quand même ?`)) return;
               <button
                 onClick={() => { setManual(true); setStep('details'); }}
                 className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm font-semibold text-gray-600 hover:bg-gray-50 hover:border-[#0C5C6C] transition-colors">
-                ✏️ Saisie manuelle (acquéreur hors PetsMatch)
+                Saisie manuelle (acquéreur hors PetsMatch)
               </button>
 
               {searchResult && (
@@ -879,7 +922,6 @@ Céder quand même ?`)) return;
             <>
               {searchResult && (
                 <div className="rounded-xl p-3 border border-[#0C5C6C]/20 bg-[#0C5C6C]/5 flex items-center gap-3">
-                  <span className="text-lg">✓</span>
                   <p className="text-sm font-semibold text-[#0C5C6C]">{searchResult.nom} · PetsMatch</p>
                 </div>
               )}
@@ -900,7 +942,7 @@ Céder quand même ?`)) return;
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1">Qualité de l'acquéreur</label>
+                <label className="block text-xs font-semibold text-gray-500 mb-1">Qualité de l&apos;acquéreur</label>
                 <div className="flex flex-wrap gap-2">
                   {(associationSeulement ? QUALITES_RECESSION.filter(q => q.value === 'refuge') : isReCession ? QUALITES_RECESSION : QUALITES_FULL).map(q => (
                     <button key={q.value} onClick={() => onQualiteChange(q.value)}
@@ -911,18 +953,57 @@ Céder quand même ?`)) return;
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              {qualite === 'autre' && (
                 <div>
-                  <label className="block text-xs font-semibold text-gray-500 mb-1">Prénom{reqMark}</label>
-                  <input type="text" placeholder="Prénom" value={prenom} onChange={e => setPrenom(e.target.value)}
+                  <label className="block text-xs font-semibold text-gray-500 mb-1">L&apos;acquéreur est</label>
+                  <div className="flex flex-wrap gap-2">
+                    {([['physique', 'Une personne physique'], ['morale', 'Une personne morale']] as const).map(([v, l]) => (
+                      <button key={v} onClick={() => onTypeAutreChange(v)}
+                        className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${typeAutre === v ? 'bg-[#0C5C6C] text-white border-[#0C5C6C]' : 'bg-white text-gray-600 border-gray-200'}`}>
+                        {l}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {morale && (
+                <div>
+                  <label className="block text-xs font-semibold text-gray-500 mb-1">{lib.structure} *</label>
+                  <input type="text" placeholder={lib.structurePh} value={raisonSociale} onChange={e => setRaisonSociale(e.target.value)}
                     className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-[#0C5C6C]" />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-500 mb-1">Nom{reqMark}</label>
-                  <input type="text" placeholder="Nom" value={nom} onChange={e => setNom(e.target.value)}
-                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-[#0C5C6C]" />
+              )}
+
+              <div>
+                {morale && <p className="text-xs font-semibold text-gray-500 mb-1">{lib.representant}{reqMark}</p>}
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    {!morale && <label className="block text-xs font-semibold text-gray-500 mb-1">Prénom{reqMark}</label>}
+                    <input type="text" placeholder="Prénom" aria-label={morale ? `${lib.representant} — prénom` : 'Prénom'} value={prenom} onChange={e => setPrenom(e.target.value)}
+                      className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-[#0C5C6C]" />
+                  </div>
+                  <div>
+                    {!morale && <label className="block text-xs font-semibold text-gray-500 mb-1">Nom{isReCession ? ' *' : reqMark}</label>}
+                    <input type="text" placeholder="Nom" aria-label={morale ? `${lib.representant} — nom` : 'Nom'} value={nom} onChange={e => setNom(e.target.value)}
+                      className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-[#0C5C6C]" />
+                  </div>
                 </div>
               </div>
+
+              {morale && (
+                <div>
+                  <p className="text-xs font-semibold text-gray-500 mb-1">{lib.numeros}</p>
+                  <div className={`grid gap-3 ${lib.rna ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                    {lib.rna && (
+                      <input type="text" placeholder="RNA (W123456789)" aria-label="Numéro RNA" value={rna} onChange={e => setRna(e.target.value.toUpperCase())}
+                        className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-[#0C5C6C]" />
+                    )}
+                    <input type="text" inputMode="numeric" placeholder="SIRET (14 chiffres)" aria-label="Numéro SIRET" value={siret} onChange={e => setSiret(e.target.value.replace(/[^0-9 ]/g, ''))}
+                      className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-[#0C5C6C]" />
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -938,8 +1019,8 @@ Céder quand même ?`)) return;
               </div>
 
               <div className="relative">
-                <label className="block text-xs font-semibold text-gray-500 mb-1">Adresse postale{reqMark}</label>
-                <input type="text" placeholder="Adresse de l'acquéreur" value={adresse}
+                <label className="block text-xs font-semibold text-gray-500 mb-1">{lib.adresse}{reqMark}</label>
+                <input type="text" placeholder={morale ? 'Numéro, rue, code postal, ville' : "Adresse de l'acquéreur"} value={adresse}
                   onChange={e => manual ? onAdresseChange(e.target.value) : setAdresse(e.target.value)}
                   readOnly={!!searchResult && !manual}
                   className={`w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-[#0C5C6C] ${searchResult && !manual ? 'bg-gray-50' : ''}`} />
@@ -988,12 +1069,17 @@ Céder quand même ?`)) return;
                         <span className="text-sm text-[#1F2A2E]">mois maximum</span>
                       </div>
                       <p className="text-xs font-semibold text-[#0C5C6C]">
-                        {sterilEcheance ? `📅 Échéance : ${sterilEcheance.toLocaleDateString('fr-FR')}` : 'Saisissez un âge en mois valide.'}
+                        {sterilEcheance ? `Échéance : ${sterilEcheance.toLocaleDateString('fr-FR')}` : 'Saisissez un âge en mois valide.'}
                       </p>
                     </div>
                   )}
                 </div>
               )}
+
+              {erreurDetails && !adresseIncomplete && (nomComplet || email || tel || adresse) && (
+                <p className="text-xs text-[#B45309]">{erreurDetails}</p>
+              )}
+              {error && <p className="text-xs text-red-600 bg-red-50 px-3 py-2 rounded-xl">{error}</p>}
 
               <div className="flex gap-2 pt-2">
                 <button onClick={() => setStep('acquéreur')}
@@ -1027,7 +1113,7 @@ Céder quand même ?`)) return;
                 <>
                   {/* ── Certificat de cession ── */}
                   <div className="flex items-center justify-between">
-                    <p className="text-xs font-semibold text-[#1F2A2E]">📜 Certificat de cession</p>
+                    <p className="text-xs font-semibold text-[#1F2A2E]">Certificat de cession</p>
                     <button onClick={() => openContratCreation('certificat_cession')}
                       className="text-xs font-semibold text-[#0C5C6C] hover:underline">
                       + Créer un certificat
@@ -1039,13 +1125,13 @@ Céder quand même ?`)) return;
                     <div className="space-y-1.5">
                       {existingCertificats.map(d => {
                         const sel = selectedCertificat?.id === d.id;
-                        const label = d.statut === 'signe' ? '✅ Signé' : d.statut === 'partiellement_signe' ? '✍️ Partiel' : d.statut === 'en_attente' ? '⏳ En attente' : '📝 Brouillon';
+                        const label = d.statut === 'signe' ? 'Signé' : d.statut === 'partiellement_signe' ? 'Partiellement signé' : d.statut === 'en_attente' ? 'En attente' : 'Brouillon';
                         const date = d.created_at ? new Date(d.created_at).toLocaleDateString('fr-FR') : '';
                         return (
                           <div key={d.id} className={`flex items-center gap-1 rounded-xl border transition-colors ${sel ? 'border-green-500 bg-green-50' : 'border-gray-200 hover:border-gray-300'}`}>
                             <button onClick={() => setSelectedCertificat(sel ? null : d)}
                               className="flex-1 flex items-center gap-2 px-3 py-2 text-left">
-                              <span className="text-sm">{sel ? '🔵' : '⚪'}</span>
+                              <span className={`w-3.5 h-3.5 rounded-full border-2 flex-shrink-0 ${sel ? 'border-[#0C5C6C] bg-[#0C5C6C]' : 'border-gray-300'}`} />
                               <div className="flex-1 min-w-0">
                                 <p className="text-xs font-semibold text-[#1F2A2E]">Certificat de cession</p>
                                 <p className="text-[10px] text-gray-500">{label}{date ? `  ·  ${date}` : ''}</p>
@@ -1069,7 +1155,7 @@ Céder quand même ?`)) return;
                       onChange={e => { if (e.target.files?.[0]) uploadDoc(e.target.files[0], 'certificat'); }} />
                     <button onClick={() => certificatRef.current?.click()} disabled={uploadingCertificat}
                       className="text-[#0C5C6C] text-xs hover:underline">
-                      {uploadingCertificat ? '⏳…' : certificatUrl ? '✓ Importé · Remplacer' : '⬆️ Importer PDF'}
+                      {uploadingCertificat ? 'Import…' : certificatUrl ? 'Importé · Remplacer' : 'Importer un PDF'}
                     </button>
                   </div>
 
@@ -1087,7 +1173,7 @@ Céder quand même ?`)) return;
 
                   {/* ── Contrat de vente ── */}
                   <div className="flex items-center justify-between">
-                    <p className="text-xs font-semibold text-[#1F2A2E]">🤝 Contrat de vente / réservation</p>
+                    <p className="text-xs font-semibold text-[#1F2A2E]">Contrat de vente / réservation</p>
                     <button onClick={() => openContratCreation('contrat_vente')}
                       className="text-xs font-semibold text-[#0C5C6C] hover:underline flex items-center gap-1">
                       + Créer un contrat
@@ -1100,13 +1186,13 @@ Céder quand même ?`)) return;
                       {existingContrats.map(d => {
                         const sel = selectedContrat?.id === d.id;
                         const typeLabel = d.type === 'contrat_reservation' ? 'Contrat de réservation' : 'Contrat de vente';
-                        const label = d.statut === 'signe' ? '✅ Signé' : d.statut === 'partiellement_signe' ? '✍️ Partiel' : d.statut === 'en_attente' ? '⏳ En attente' : '📝 Brouillon';
+                        const label = d.statut === 'signe' ? 'Signé' : d.statut === 'partiellement_signe' ? 'Partiellement signé' : d.statut === 'en_attente' ? 'En attente' : 'Brouillon';
                         const date = d.created_at ? new Date(d.created_at).toLocaleDateString('fr-FR') : '';
                         return (
                           <div key={d.id} className={`flex items-center gap-1 rounded-xl border transition-colors ${sel ? 'border-green-500 bg-green-50' : 'border-gray-200 hover:border-gray-300'}`}>
                             <button onClick={() => setSelectedContrat(sel ? null : d)}
                               className="flex-1 flex items-center gap-2 px-3 py-2 text-left">
-                              <span className="text-sm">{sel ? '🔵' : '⚪'}</span>
+                              <span className={`w-3.5 h-3.5 rounded-full border-2 flex-shrink-0 ${sel ? 'border-[#0C5C6C] bg-[#0C5C6C]' : 'border-gray-300'}`} />
                               <div className="flex-1 min-w-0">
                                 <p className="text-xs font-semibold text-[#1F2A2E]">{typeLabel}</p>
                                 <p className="text-[10px] text-gray-500">{label}{date ? `  ·  ${date}` : ''}</p>
@@ -1130,28 +1216,28 @@ Céder quand même ?`)) return;
                       onChange={e => { if (e.target.files?.[0]) uploadDoc(e.target.files[0], 'contrat'); }} />
                     <button onClick={() => contratRef.current?.click()} disabled={uploadingContrat}
                       className="text-[#0C5C6C] text-xs hover:underline">
-                      {uploadingContrat ? '⏳…' : contratUrl ? '✓ Importé · Remplacer' : '⬆️ Importer PDF'}
+                      {uploadingContrat ? 'Import…' : contratUrl ? 'Importé · Remplacer' : 'Importer un PDF'}
                     </button>
                   </div>
 
                   <hr className="my-1 border-gray-100" />
 
                   {/* ── Certificat de bonne santé vétérinaire ── */}
-                  <p className="text-xs font-semibold text-[#1F2A2E]">🩺 Certificat de bonne santé <span className="font-normal text-gray-400">(vétérinaire)</span></p>
+                  <p className="text-xs font-semibold text-[#1F2A2E]">Certificat de bonne santé <span className="font-normal text-gray-400">(vétérinaire)</span></p>
                   <p className="text-[10px] text-gray-400">PDF uniquement — délivré par le vétérinaire.</p>
                   <div className="flex items-center gap-3">
                     <input ref={santeRef} type="file" accept=".pdf" className="hidden"
                       onChange={e => { if (e.target.files?.[0]) uploadDoc(e.target.files[0], 'sante'); }} />
                     <button onClick={() => santeRef.current?.click()} disabled={uploadingSante}
                       className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl border transition-colors ${santeUrl ? 'border-green-400 text-green-700 bg-green-50' : 'border-gray-200 text-[#0C5C6C] hover:border-[#0C5C6C]'}`}>
-                      {uploadingSante ? '⏳ Upload…' : santeUrl ? '✅ PDF importé · Remplacer' : '⬆️ Importer PDF'}
+                      {uploadingSante ? 'Import…' : santeUrl ? 'PDF importé · Remplacer' : 'Importer un PDF'}
                     </button>
                   </div>
 
                   <hr className="my-1 border-gray-100" />
 
                   {/* ── Facture (optionnel) ── */}
-                  <p className="text-xs font-semibold text-[#1F2A2E]">🧾 Facture <span className="font-normal text-gray-400">(optionnel)</span></p>
+                  <p className="text-xs font-semibold text-[#1F2A2E]">Facture <span className="font-normal text-gray-400">(optionnel)</span></p>
                   {existingFactures.length > 0 && (
                     <div className="space-y-1.5">
                       {existingFactures.map(d => {
@@ -1160,7 +1246,7 @@ Céder quand même ?`)) return;
                           <div key={d.id} className="flex items-center gap-1 rounded-xl border border-gray-200">
                             <div className="flex-1 min-w-0 px-3 py-2">
                               <p className="text-xs font-semibold text-[#1F2A2E] truncate">{d.titre ?? 'Facture'}</p>
-                              <p className="text-[10px] text-gray-500">🧾 Facture générée{date ? `  ·  ${date}` : ''}</p>
+                              <p className="text-[10px] text-gray-500">Facture générée{date ? `  ·  ${date}` : ''}</p>
                             </div>
                             {d.url && (
                               <LienDocument href={d.url} target="_blank" rel="noreferrer" className="p-2 text-gray-400 hover:text-[#0C5C6C]" title="Ouvrir">
@@ -1178,7 +1264,7 @@ Céder quand même ?`)) return;
                   )}
                   <button onClick={genererFacture} disabled={generatingFacture}
                     className="text-[#0C5C6C] text-xs font-semibold hover:underline disabled:opacity-50">
-                    {generatingFacture ? '⏳ Génération…' : '🧾 Générer la facture (montant = prix)'}
+                    {generatingFacture ? 'Génération…' : 'Générer la facture (montant = prix)'}
                   </button>
                 </>
               )}
@@ -1205,7 +1291,7 @@ Céder quand même ?`)) return;
                 </button>
                 <button onClick={save} disabled={saving}
                   className="flex-1 bg-[#6E9E57] text-white font-semibold py-2.5 rounded-xl text-sm hover:bg-[#5B8648] disabled:opacity-50 transition-colors">
-                  {saving ? '⏳ Enregistrement…' : '✓ Valider la cession'}
+                  {saving ? 'Enregistrement…' : 'Valider la cession'}
                 </button>
               </div>
               <p className="text-xs text-gray-400 text-center">Les documents sont optionnels. Vous pouvez les ajouter plus tard.</p>

@@ -86,7 +86,7 @@ class _RegistreEntreeSortiePageState extends State<RegistreEntreeSortiePage> {
     try {
       final mvts = await _supa
           .from('registre_mouvements')
-          .select('animal_id, type, date_mouvement, provenance_qualite, provenance_nom, provenance_adresse, destinataire_qualite, destinataire_nom, destinataire_adresse, cause_mort, circonstances_deces, eleveur_profile_id')
+          .select('animal_id, type, date_mouvement, provenance_qualite, provenance_nom, provenance_adresse, destinataire_qualite, destinataire_nom, destinataire_adresse, cause_mort, circonstances_deces, notes, eleveur_profile_id')
           .eq('uid_eleveur', uid);
       // Multi-profil : un même compte (élevage + association) partage
       // l'uid — ne garder que les mouvements du profil actif. Les anciens
@@ -141,6 +141,7 @@ class _RegistreEntreeSortiePageState extends State<RegistreEntreeSortiePage> {
       resolved['destinataire_qualite'] = null;
       resolved['destinataire_nom']     = null;
       resolved['destinataire_adresse'] = null;
+      resolved['destinataire_complement'] = null;
       resolved['cause_mort']           = null;
       resolved['circonstances_deces']  = null;
     } else {
@@ -150,6 +151,8 @@ class _RegistreEntreeSortiePageState extends State<RegistreEntreeSortiePage> {
       resolved['destinataire_qualite'] = last['destinataire_qualite'];
       resolved['destinataire_nom']     = last['destinataire_nom'];
       resolved['destinataire_adresse'] = last['destinataire_adresse'];
+      // Acquéreur personne morale : représentant, SIRET / RNA.
+      resolved['destinataire_complement'] = (causeMort != null && causeMort.isNotEmpty) ? null : last['notes'];
       resolved['cause_mort']           = causeMort;
       resolved['circonstances_deces']  = last['circonstances_deces'] ?? doc['circonstances_deces'];
       final entreesAvant = mine.where((m) =>
@@ -341,7 +344,7 @@ class _RegistreEntreeSortiePageState extends State<RegistreEntreeSortiePage> {
         statut == 'decede'
             ? [if ((d['cause_mort'] ?? '').toString().isNotEmpty) 'Cause : ${_causeMortLibelle(d['cause_mort'].toString())}',
                if ((d['circonstances_deces'] ?? '').toString().isNotEmpty) d['circonstances_deces'].toString()].join(' — ')
-            : [d['destinataire_nom'], d['destinataire_adresse']].where((v) => v != null && v.toString().isNotEmpty).join(' / '),
+            : [d['destinataire_nom'], d['destinataire_complement'], d['destinataire_adresse']].where((v) => v != null && v.toString().isNotEmpty).join(' / '),
       ];
     }).toList();
 

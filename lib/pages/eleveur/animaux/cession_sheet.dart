@@ -16,6 +16,7 @@ import 'package:PetsMatch/pages/eleveur/animaux/contrat_pdf.dart';
 import 'package:PetsMatch/utils/site_api.dart';
 import 'package:PetsMatch/utils/user_lookup.dart';
 import 'package:PetsMatch/utils/identification_espece.dart';
+import 'package:PetsMatch/utils/acquereur_identite.dart';
 
 const _teal  = Color(0xFF0C5C6C);
 const _green = Color(0xFF6E9E57);
@@ -180,6 +181,12 @@ class _CessionSheetState extends State<CessionSheet> {
 
   // Champs acquéreur
   String _qualite = 'particulier';
+  // « Autre » : personne physique ou morale. Éleveur / refuge : toujours une
+  // structure — prénom / nom désignent alors son responsable ou représentant.
+  String _typeAutre = 'physique';
+  final _raisonSocialeCtrl = TextEditingController();
+  final _siretCtrl    = TextEditingController();
+  final _rnaCtrl      = TextEditingController();
   final _prenomCtrl   = TextEditingController();
   final _nomCtrl      = TextEditingController();
   final _emailCtrl    = TextEditingController();
@@ -258,8 +265,10 @@ class _CessionSheetState extends State<CessionSheet> {
     if (r != null) {
       _step = 1;
       _qualite = r['qualite'] as String? ?? 'particulier';
-      _prenomCtrl.text  = r['prenom'] as String? ?? '';
-      _nomCtrl.text     = r['nom'] as String? ?? '';
+      final (pre, nomR, rs) = identiteDepuisAncienne(_qualite, r['prenom'] as String?, r['nom'] as String?);
+      _prenomCtrl.text  = pre;
+      _nomCtrl.text     = nomR;
+      _raisonSocialeCtrl.text = rs;
       _emailCtrl.text   = r['email'] as String? ?? '';
       _telCtrl.text     = r['tel'] as String? ?? '';
       _adresseCtrl.text = r['adresse'] as String? ?? '';
@@ -280,7 +289,6 @@ class _CessionSheetState extends State<CessionSheet> {
   /// fiable, on ne devine pas l'ordre prénom / nom : l'éleveur corrige.
   Future<void> _prefillNomDepuisReservation(Map<String, dynamic> r) async {
     final wantedType = _profileTypeForQualite(_qualite);
-    if (wantedType == 'eleveur') return;
     final aDejaPrenom = (r['prenom'] as String? ?? '').trim().isNotEmpty;
     var fn = '', ln = '', addr = '';
     final acqUid = r['uid_acquereur'] as String?;
@@ -289,9 +297,18 @@ class _CessionSheetState extends State<CessionSheet> {
       fn = (prof?['firstname'] as String? ?? '').trim();
       ln = (prof?['lastname'] as String? ?? '').trim();
       addr = adresseComplete(prof?['adresse'], prof?['code_postal'], prof?['ville'], rue: prof?['rue']);
+      // Élevage / association : structure et numéros repris du profil.
+      if (wantedType != 'particulier' && prof != null && mounted) {
+        final structure = (prof['nom'] as String? ?? '').trim();
+        setState(() {
+          if (structure.isNotEmpty && _raisonSocialeCtrl.text.trim().isEmpty) _raisonSocialeCtrl.text = structure;
+          if (_siretCtrl.text.trim().isEmpty) _siretCtrl.text = (prof['siret'] as String? ?? '').trim();
+          if (wantedType == 'association' && _rnaCtrl.text.trim().isEmpty) _rnaCtrl.text = (prof['rna'] as String? ?? '').trim();
+        });
+      }
     }
     final animalId = widget.animal['id'] as String?;
-    if ((fn.isEmpty || ln.isEmpty || addr.isEmpty) && animalId != null) {
+    if (wantedType == 'particulier' && (fn.isEmpty || ln.isEmpty || addr.isEmpty) && animalId != null) {
       try {
         final cert = await _supa.from('certificats_engagement')
             .select('acquereur_prenom, acquereur_nom, acquereur_adresse')
@@ -539,6 +556,9 @@ class _CessionSheetState extends State<CessionSheet> {
     _searchCtrl.dispose();
     _prenomCtrl.dispose();
     _nomCtrl.dispose();
+    _raisonSocialeCtrl.dispose();
+    _siretCtrl.dispose();
+    _rnaCtrl.dispose();
     _sterilAgeCtrl.dispose();
     _emailCtrl.dispose();
     _telCtrl.dispose();
@@ -550,7 +570,7 @@ class _CessionSheetState extends State<CessionSheet> {
 
   List<Map<String, dynamic>> _searchResults = [];
 
-  static const _cpFields = 'uid, id, is_main, firstname, lastname, nom, profile_type, avatar_url, phone_number, adresse, rue, ville, code_postal, numero_elevage, email_contact';
+  static const _cpFields = 'uid, id, is_main, firstname, lastname, nom, profile_type, avatar_url, phone_number, adresse, rue, ville, code_postal, numero_elevage, siret, rna, email_contact';
 
   /// particulier → profil particulier, éleveur → profil éleveur, refuge →
   /// association. 'autre' n'a pas de profil dédié, on retombe sur particulier.
@@ -675,6 +695,7 @@ class _CessionSheetState extends State<CessionSheet> {
   Future<void> _applyContactForQualite(String uid, {String? nomFallback}) async {
     final wantedType = _profileTypeForQualite(_qualite);
     final isElv = wantedType == 'eleveur';
+    final structure = wantedType != 'particulier';
     final results = await Future.wait([
       _fetchContactProfile(uid, wantedType),
       _loginEmailForUid(uid),
@@ -696,9 +717,13 @@ class _CessionSheetState extends State<CessionSheet> {
         'nom': nomElevageOuTrouve.isEmpty ? (nomFallback ?? 'Utilisateur PetsMatch') : nomElevageOuTrouve,
         'rue': prof?['rue'], 'ville': prof?['ville'], 'code_postal': prof?['code_postal'],
       };
-      if (isElv) {
-        _prenomCtrl.text = '';
-        _nomCtrl.text    = nomElevageOuTrouve;
+      if (structure) {
+        // Élevage / association : la structure, son responsable, ses numéros.
+        _raisonSocialeCtrl.text = nomElevageOuTrouve;
+        _prenomCtrl.text = (prof?['firstname'] as String? ?? '').trim();
+        _nomCtrl.text    = (prof?['lastname'] as String? ?? '').trim();
+        _siretCtrl.text  = (prof?['siret'] as String? ?? '').trim();
+        _rnaCtrl.text    = wantedType == 'association' ? (prof?['rna'] as String? ?? '').trim() : '';
       } else {
         _prenomCtrl.text = (prof?['firstname'] as String? ?? '').trim();
         _nomCtrl.text    = (prof?['lastname'] as String? ?? '').trim();
@@ -726,10 +751,45 @@ class _CessionSheetState extends State<CessionSheet> {
   /// étape 0 — sans ça les coordonnées restaient celles du profil trouvé
   /// initialement, même après un changement de qualité.
   void _onQualiteChanged(String qualite) {
+    if (qualite == _qualite) return;
+    final avantMorale = _identite.morale;
     setState(() => _qualite = qualite);
     final uid = _foundUser?['uid'] as String?;
-    if (uid != null) _applyContactForQualite(uid, nomFallback: _foundUser?['nom'] as String?);
+    if (uid != null) {
+      _applyContactForQualite(uid, nomFallback: _foundUser?['nom'] as String?);
+      return;
+    }
+    _changerTypePersonne(avantMorale, _identite.morale);
   }
+
+  void _onTypeAutreChanged(String t) {
+    if (t == _typeAutre) return;
+    setState(() => _typeAutre = t);
+    _changerTypePersonne(t == 'physique', t == 'morale');
+  }
+
+  /// Passage physique <-> morale en saisie manuelle : le nom saisi comme
+  /// identité principale suit (nom de la personne <-> nom de la structure).
+  void _changerTypePersonne(bool avantMorale, bool apresMorale) {
+    if (avantMorale == apresMorale) return;
+    setState(() {
+      if (apresMorale && _raisonSocialeCtrl.text.trim().isEmpty && _prenomCtrl.text.trim().isEmpty && _nomCtrl.text.trim().isNotEmpty) {
+        _raisonSocialeCtrl.text = _nomCtrl.text.trim();
+        _nomCtrl.text = '';
+      }
+      if (!apresMorale && _nomCtrl.text.trim().isEmpty && _prenomCtrl.text.trim().isEmpty && _raisonSocialeCtrl.text.trim().isNotEmpty) {
+        _nomCtrl.text = _raisonSocialeCtrl.text.trim();
+      }
+    });
+  }
+
+  /// Identité saisie (champs et règles selon la qualité, acquereur_identite.dart).
+  IdentiteAcquereur get _identite => IdentiteAcquereur(
+        qualite: _qualite, typePersonne: _typeAutre,
+        prenom: _prenomCtrl.text, nom: _nomCtrl.text,
+        raisonSociale: _raisonSocialeCtrl.text, siret: _siretCtrl.text, rna: _rnaCtrl.text,
+        email: _emailCtrl.text, tel: _telCtrl.text, adresse: _adresseCtrl.text,
+      );
 
   Future<void> _uploadDoc(String type) async {
     final res = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png']);
@@ -777,9 +837,6 @@ class _CessionSheetState extends State<CessionSheet> {
       final animalId = widget.animal['id'] as String;
       final titreLabel = isCert ? 'Certificat de cession' : 'Contrat de vente';
       final nomAnimal  = widget.animal['nom'] as String? ?? '';
-      final nomComplet = [_prenomCtrl.text.trim(), _nomCtrl.text.trim()]
-          .where((s) => s.isNotEmpty).join(' ');
-      final acqNom     = nomComplet.isEmpty ? _nomCtrl.text.trim() : nomComplet;
       final acqUid     = _foundUser?['uid'] as String?;
       final acqProfileId = acqUid != null
           ? await _resolveAcqProfileId(acqUid, _qualite) : null;
@@ -806,12 +863,11 @@ class _CessionSheetState extends State<CessionSheet> {
         'titre':       '$titreLabel — $nomAnimal',
         'statut':      'brouillon',
         'metadata': {
-          'acquereur_nom':         acqNom,
-          'acquereur_prenom':      _prenomCtrl.text.trim(),
-          'acquereur_nom_famille': _nomCtrl.text.trim(),
+          // Nom affiché, prénom / nom (représentant pour une personne morale),
+          // raison sociale, SIRET, RNA, qualité.
+          ...metadataIdentite(_identite),
           if (acqUid != null) 'acquereur_uid': acqUid,
           if (acqProfileId != null) 'acquereur_profile_id': acqProfileId,
-          'qualite':           _qualite,
           'acquereur_email':   _emailCtrl.text.trim(),
           'acquereur_tel':     _telCtrl.text.trim(),
           'acquereur_adresse': acqRue,
@@ -893,7 +949,7 @@ class _CessionSheetState extends State<CessionSheet> {
         numero: numero,
         montantTtc: montant,
         tvaTaux: tvaTaux,
-        acquereurNom: [_prenomCtrl.text.trim(), _nomCtrl.text.trim()].where((s) => s.isNotEmpty).join(' '),
+        acquereurNom: nomAffiche(_identite),
         acquereurAdresse: _adresseCtrl.text.trim(),
         acquereurEmail: _emailCtrl.text.trim(),
         acquereurTel: _telCtrl.text.trim(),
@@ -955,8 +1011,8 @@ class _CessionSheetState extends State<CessionSheet> {
           'total_tva': double.parse(tvaMontant.toStringAsFixed(2)),
           'total_ttc': montant,
           'regime_tva': tvaTaux > 0 ? 'normal' : 'franchise',
-          'nom_client': _nomCtrl.text.trim(),
-          'prenom_client': _prenomCtrl.text.trim(),
+          'nom_client': _identite.morale ? nomAffiche(_identite) : _nomCtrl.text.trim(),
+          'prenom_client': _identite.morale ? null : _prenomCtrl.text.trim(),
           'email_client': _emailCtrl.text.trim(),
           'telephone_client': _telCtrl.text.trim(),
           'rue_client': cpMatch != null ? adr.substring(0, cpMatch.start).trim() : adr,
@@ -1045,8 +1101,9 @@ class _CessionSheetState extends State<CessionSheet> {
   }
 
   Future<void> _save() async {
-    if (_nomCtrl.text.trim().isEmpty) {
-      setState(() => _error = 'Le nom de l\'acquéreur est requis.');
+    final errIdentite = erreurIdentite(_identite, reCession: widget.isReCession);
+    if (errIdentite != null) {
+      setState(() => _error = errIdentite);
       return;
     }
     // Chien / chat : alerte (non bloquante) si le certificat d'engagement
@@ -1084,8 +1141,10 @@ class _CessionSheetState extends State<CessionSheet> {
       final sterilOn = !widget.isReCession && _sterilisationRequise && _sterilisationEcheance != null;
       final sterilAgeMois = int.tryParse(_sterilAgeCtrl.text.trim());
       final sterilEcheanceStr = _sterilisationEcheance?.toIso8601String().split('T').first;
-      final nomComplet = [_prenomCtrl.text.trim(), _nomCtrl.text.trim()]
-          .where((s) => s.isNotEmpty).join(' ');
+      final identite = _identite;
+      // Identité principale : la structure pour une personne morale.
+      final nomComplet = nomAffiche(identite);
+      final mentions = mentionsComplementaires(identite);
       // 1. Créer l'enregistrement de cession (sans transférer la fiche)
       final row = await _supa.from('cessions').insert({
         'animal_id':          widget.animal['id'],
@@ -1094,7 +1153,7 @@ class _CessionSheetState extends State<CessionSheet> {
         'uid_acquereur':      _foundUser?['uid'],
         if (acqProfileId != null) 'acquereur_profile_id': acqProfileId,
         'email_acquereur':    _emailCtrl.text.trim().isEmpty ? null : _emailCtrl.text.trim(),
-        'prenom_acquereur':   _prenomCtrl.text.trim().isEmpty ? null : _prenomCtrl.text.trim(),
+        'prenom_acquereur':   identite.morale || _prenomCtrl.text.trim().isEmpty ? null : _prenomCtrl.text.trim(),
         'nom_acquereur':      nomComplet.isEmpty ? _nomCtrl.text.trim() : nomComplet,
         'tel_acquereur':      _telCtrl.text.trim().isEmpty ? null : _telCtrl.text.trim(),
         'adresse_acquereur':  _adresseCtrl.text.trim().isEmpty ? null : _adresseCtrl.text.trim(),
@@ -1126,6 +1185,9 @@ class _CessionSheetState extends State<CessionSheet> {
         'destinataire_qualite': _qualite,
         'destinataire_nom':     nomComplet.isEmpty ? _nomCtrl.text.trim() : nomComplet,
         'destinataire_adresse': _adresseCtrl.text.trim().isEmpty ? null : _adresseCtrl.text.trim(),
+        // Coordonnées complètes (structure, représentant, SIRET / RNA) — lues
+        // par « Coordonnées » des fiches cédées (acquereur_contact.dart).
+        'acquereur_contact_manuel': contactDepuisIdentite(identite),
         'cession_prix':         _prixCtrl.text.isEmpty ? null : double.tryParse(_prixCtrl.text.replaceAll(',', '.')),
         'cession_notes':        _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
         'cession_contrat_url':  contratUrl,
@@ -1185,6 +1247,8 @@ class _CessionSheetState extends State<CessionSheet> {
             'destinataire_qualite': _qualite,
             'destinataire_nom':     nomComplet.isEmpty ? _nomCtrl.text.trim() : nomComplet,
             if (_adresseCtrl.text.trim().isNotEmpty) 'destinataire_adresse': _adresseCtrl.text.trim(),
+            // Personne morale : représentant et numéros d'immatriculation.
+            if (mentions.isNotEmpty) 'notes': mentions,
           });
           if (_qualite == 'eleveur' || _qualite == 'refuge') {
             await _supa.from('registre_mouvements').insert({
@@ -1202,7 +1266,7 @@ class _CessionSheetState extends State<CessionSheet> {
         await _supa.from('notifications').insert({
           'uid':   acqUid,
           'type':  'cession_confirmee',
-          'title': '🐾 Animal reçu : ${widget.animal['nom'] ?? 'Animal'}',
+          'title': 'Animal reçu : ${widget.animal['nom'] ?? 'Animal'}',
           'body':  '${widget.nomElevage} vous a cédé ${widget.animal['nom'] ?? 'un animal'}. Il apparaît dans votre compte.',
           if (acqProfileId != null) 'profile_id': acqProfileId,
           'data':  {'animalId': widget.animal['id']},
@@ -1212,7 +1276,7 @@ class _CessionSheetState extends State<CessionSheet> {
         await _supa.from('notifications').insert({
           'uid':   _foundUser!['uid'],
           'type':  contratToken != null ? 'contrat_signe_eleveur' : 'cession_signature_demandee',
-          'title': '✍️ Signature requise — ${widget.animal['nom'] ?? 'Animal'}',
+          'title': 'Signature requise — ${widget.animal['nom'] ?? 'Animal'}',
           'body':  '${widget.nomElevage} souhaite vous céder ${widget.animal['nom'] ?? 'un animal'}. Vérifiez et signez le contrat.',
           if (acqProfileId != null) 'profile_id': acqProfileId,
           'data':  {
@@ -1233,7 +1297,7 @@ class _CessionSheetState extends State<CessionSheet> {
             headers: await siteApiHeaders(),
             body: jsonEncode({
               'email':        _emailCtrl.text.trim(),
-              'nom_acquereur': _nomCtrl.text.trim(),
+              'nom_acquereur': nomComplet,
               'animal_nom':   widget.animal['nom'] ?? 'Animal',
               'eleveur_nom':  widget.nomElevage,
               'signing_url':  signingUrl,
@@ -1256,7 +1320,7 @@ class _CessionSheetState extends State<CessionSheet> {
         widget.onCeded();
         if (finaliseNow) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('✅ Cession finalisée — animal cédé'),
+            content: Text('Cession finalisée — animal cédé'),
             backgroundColor: Color(0xFF6E9E57),
           ));
         } else {
@@ -1265,7 +1329,7 @@ class _CessionSheetState extends State<CessionSheet> {
             builder: (_) => _SigningLinkDialog(
               url: signingUrl,
               token: token,
-              nomAcquereur: _nomCtrl.text.trim(),
+              nomAcquereur: nomComplet,
               hasAccount: _foundUser != null,
             ),
           );
@@ -1274,6 +1338,78 @@ class _CessionSheetState extends State<CessionSheet> {
     } catch (e) {
       setState(() { _saving = false; _error = 'Erreur : $e'; });
     }
+  }
+
+  /// Identité de l'acquéreur selon la qualité : personne physique (prénom,
+  /// nom) ou structure (nom, responsable / représentant, SIRET / RNA).
+  List<Widget> _champsIdentite() {
+    final lib = libellesIdentite(_qualite, _typeAutre);
+    final morale = _identite.morale;
+    final siretRnaErreur = erreurIdentite(IdentiteAcquereur(
+        qualite: _qualite, typePersonne: _typeAutre, prenom: 'x', nom: 'x', raisonSociale: 'x',
+        siret: _siretCtrl.text, rna: _rnaCtrl.text), reCession: true);
+    Widget champ(TextEditingController c, String hint, {TextInputType? clavier, TextCapitalization cap = TextCapitalization.none}) =>
+        TextField(controller: c, keyboardType: clavier, textCapitalization: cap,
+            onChanged: (_) => setState(() {}), decoration: _inputDec(hint));
+    return [
+      if (_qualite == 'autre') ...[
+        const SizedBox(height: 10),
+        _FieldBlock('L\'acquéreur est', child: Wrap(spacing: 8, children: [
+          for (final (v, l) in const [('physique', 'Une personne physique'), ('morale', 'Une personne morale')])
+            ChoiceChip(
+              label: Text(l, style: TextStyle(fontFamily: 'Galey', fontSize: 12, fontWeight: FontWeight.w600,
+                  color: _typeAutre == v ? Colors.white : _dark)),
+              selected: _typeAutre == v,
+              showCheckmark: false,
+              selectedColor: _teal,
+              backgroundColor: Colors.white,
+              side: BorderSide(color: _typeAutre == v ? _teal : Colors.grey.shade300),
+              onSelected: (_) => _onTypeAutreChanged(v),
+            ),
+        ])),
+      ],
+      if (morale) ...[
+        const SizedBox(height: 10),
+        _FieldBlock('${lib.structure} *', child: champ(_raisonSocialeCtrl, lib.structurePh, cap: TextCapitalization.words)),
+      ],
+      const SizedBox(height: 10),
+      if (morale)
+        _FieldBlock(_req(lib.representant), child: Row(children: [
+          Expanded(child: champ(_prenomCtrl, 'Prénom', cap: TextCapitalization.words)),
+          const SizedBox(width: 8),
+          Expanded(child: champ(_nomCtrl, 'Nom', cap: TextCapitalization.words)),
+        ]))
+      else
+        Row(children: [
+          Expanded(child: _FieldBlock(_req('Prénom'), child: champ(_prenomCtrl, 'Prénom', cap: TextCapitalization.words))),
+          const SizedBox(width: 8),
+          Expanded(child: _FieldBlock(_req('Nom'), child: champ(_nomCtrl, 'Nom', cap: TextCapitalization.words))),
+        ]),
+      if (morale) ...[
+        const SizedBox(height: 10),
+        _FieldBlock(lib.numeros, child: Row(children: [
+          if (lib.rna) ...[
+            Expanded(child: champ(_rnaCtrl, 'RNA (W123456789)', cap: TextCapitalization.characters)),
+            const SizedBox(width: 8),
+          ],
+          Expanded(child: champ(_siretCtrl, 'SIRET (14 chiffres)', clavier: TextInputType.number)),
+        ])),
+        if (siretRnaErreur != null)
+          Padding(padding: const EdgeInsets.only(top: 4), child: Text(siretRnaErreur,
+              style: const TextStyle(fontFamily: 'Galey', fontSize: 12, color: Color(0xFFB45309)))),
+      ],
+    ];
+  }
+
+  String? _aideIdentite() {
+    final i = _identite;
+    final commence = [i.prenom, i.nom, i.raisonSociale, i.email, i.tel, i.adresse].any((v) => v.trim().isNotEmpty);
+    if (!commence) return null;
+    // Adresse incomplète et SIRET / RNA : déjà signalés sous leur champ.
+    if (i.adresse.trim().isNotEmpty && !_adresseComplete) return null;
+    if (i.siret.trim().isNotEmpty && !siretValide(i.siret)) return null;
+    if (i.rna.trim().isNotEmpty && !rnaValide(i.rna)) return null;
+    return erreurIdentite(i, reCession: widget.isReCession);
   }
 
   // ── Validation / helpers formulaire ───────────────────────────────────────
@@ -1286,12 +1422,9 @@ class _CessionSheetState extends State<CessionSheet> {
   bool get _adresseComplete => RegExp(r'\b\d{4,5}\b').hasMatch(_adresseCtrl.text);
 
   bool _detailsValid() {
-    if (_nomCtrl.text.trim().isEmpty) return false;
+    // Champs exigés selon la qualité (acquereur_identite.dart, miroir site).
+    if (erreurIdentite(_identite, reCession: widget.isReCession) != null) return false;
     if (widget.isReCession) return true;
-    if (_prenomCtrl.text.trim().isEmpty) return false;
-    if (_emailCtrl.text.trim().isEmpty) return false;
-    if (_telCtrl.text.trim().isEmpty) return false;
-    if (_adresseCtrl.text.trim().isEmpty || !_adresseComplete) return false;
     if (_sterilisationRequise &&
         (int.tryParse(_sterilAgeCtrl.text.trim()) ?? 0) <= 0) return false;
     return true;
@@ -1345,7 +1478,7 @@ class _CessionSheetState extends State<CessionSheet> {
           const SizedBox(height: 8),
           Text(
             echeance != null
-                ? '📅 Échéance : ${_fmtDate(echeance)}'
+                ? 'Échéance : ${_fmtDate(echeance)}'
                 : 'Saisissez un âge en mois valide.',
             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _teal),
           ),
@@ -1377,8 +1510,8 @@ class _CessionSheetState extends State<CessionSheet> {
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(
                 widget.isReCession
-                  ? '🔄 Transférer ${widget.animal['nom'] ?? 'cet animal'}'
-                  : '🤝 Céder ${widget.animal['nom'] ?? 'cet animal'}',
+                  ? 'Transférer ${widget.animal['nom'] ?? 'cet animal'}'
+                  : 'Céder ${widget.animal['nom'] ?? 'cet animal'}',
                 style: const TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700, fontSize: 16, color: _dark),
               ),
               Text(
@@ -1555,20 +1688,7 @@ class _CessionSheetState extends State<CessionSheet> {
                 ),
               ))),
             ]),
-            const SizedBox(height: 10),
-            Row(children: [
-              Expanded(child: _FieldBlock(_req('Prénom'), child: TextField(
-                controller: _prenomCtrl,
-                onChanged: (_) => setState(() {}),
-                decoration: _inputDec('Prénom'),
-              ))),
-              const SizedBox(width: 8),
-              Expanded(child: _FieldBlock(_req('Nom'), child: TextField(
-                controller: _nomCtrl,
-                onChanged: (_) => setState(() {}),
-                decoration: _inputDec('Nom'),
-              ))),
-            ]),
+            ..._champsIdentite(),
             const SizedBox(height: 10),
             Row(children: [
               Expanded(child: _FieldBlock(_req('Email'), child: TextField(
@@ -1584,10 +1704,10 @@ class _CessionSheetState extends State<CessionSheet> {
               ))),
             ]),
             const SizedBox(height: 10),
-            _FieldBlock(_req('Adresse postale'), child: TextField(
+            _FieldBlock(_req(libellesIdentite(_qualite, _typeAutre).adresse), child: TextField(
               controller: _adresseCtrl,
               onChanged: (_) => setState(() {}),
-              decoration: _inputDec('Adresse de l\'acquéreur'),
+              decoration: _inputDec(_identite.morale ? 'Numéro, rue, code postal, ville' : 'Adresse de l\'acquéreur'),
             )),
             if (!widget.isReCession && _adresseCtrl.text.trim().isNotEmpty && !_adresseComplete)
               const Padding(padding: EdgeInsets.only(top: 4), child: Text('Adresse incomplète : indiquez aussi le code postal et la ville.',
@@ -1611,6 +1731,10 @@ class _CessionSheetState extends State<CessionSheet> {
               _sterilisationBlock(),
             ],
 
+            // Ce qui manque encore (une fois la saisie commencée).
+            if (_aideIdentite() case final aide?)
+              Padding(padding: const EdgeInsets.only(top: 10), child: Text(aide,
+                  style: const TextStyle(fontFamily: 'Galey', fontSize: 12, color: Color(0xFFB45309)))),
             const SizedBox(height: 14),
             ElevatedButton(
               onPressed: !_detailsValid() ? null : () {
@@ -1647,7 +1771,7 @@ class _CessionSheetState extends State<CessionSheet> {
               const Center(child: Padding(padding: EdgeInsets.symmetric(vertical: 16), child: CircularProgressIndicator()))
             else ...[
               // ── Certificat de cession ───────────────────────
-              _docSectionHeader('📜 Certificat de cession'),
+              _docSectionHeader('Certificat de cession'),
               const SizedBox(height: 8),
               if (_existingCertificats.isEmpty)
                 _docEmptyHint('Aucun certificat existant')
@@ -1694,7 +1818,7 @@ class _CessionSheetState extends State<CessionSheet> {
               const SizedBox(height: 16),
 
               // ── Certificat d'engagement ─────────────────────
-              _docSectionHeader('✍️ Certificat d\'engagement et de connaissance'),
+              _docSectionHeader('Certificat d\'engagement et de connaissance'),
               const SizedBox(height: 4),
               Text(_delaiLegalEngagement
                   ? 'Obligatoire : signé par l\'acquéreur au moins 7 jours avant le départ.'
@@ -1724,7 +1848,7 @@ class _CessionSheetState extends State<CessionSheet> {
               const SizedBox(height: 16),
 
               // ── Contrat de vente / réservation ───────────────
-              _docSectionHeader('🤝 Contrat de vente / réservation'),
+              _docSectionHeader('Contrat de vente / réservation'),
               const SizedBox(height: 8),
               if (_existingContrats.isEmpty)
                 _docEmptyHint('Aucun contrat existant')
@@ -1771,7 +1895,7 @@ class _CessionSheetState extends State<CessionSheet> {
               const SizedBox(height: 16),
 
               // ── Facture (optionnel) ─────────────────────────
-              _docSectionHeader('🧾 Facture (optionnel)'),
+              _docSectionHeader('Facture (optionnel)'),
               const SizedBox(height: 8),
               if (_existingFactures.isEmpty)
                 _docEmptyHint('Aucune facture générée')
@@ -1832,7 +1956,7 @@ class _CessionSheetState extends State<CessionSheet> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
               child: _saving
                   ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                  : const Text('✓ Valider la cession', style: TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w600)),
+                  : const Text('Valider la cession', style: TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w600)),
             ),
             const SizedBox(height: 6),
             const Center(child: Text('Les documents sont optionnels.',
@@ -1871,11 +1995,11 @@ Widget _docPickerTile({
           ? (doc['titre'] as String? ?? 'Facture')
           : type == 'contrat_reservation' ? 'Contrat de réservation' : 'Contrat de vente';
   final statutLabel = type == 'facture'
-      ? '🧾 Facture générée'
+      ? 'Facture générée'
       : statut == 'signe'
-          ? '✅ Signé'
-          : statut == 'partiellement_signe' ? '✍️ Partiellement signé'
-          : statut == 'en_attente' ? '⏳ En attente signature' : '📝 Brouillon';
+          ? 'Signé'
+          : statut == 'partiellement_signe' ? 'Partiellement signé'
+          : statut == 'en_attente' ? 'En attente signature' : 'Brouillon';
   final rawDate = doc['created_at'] as String?;
   final date = rawDate != null
       ? '${DateTime.parse(rawDate).day.toString().padLeft(2, '0')}/${DateTime.parse(rawDate).month.toString().padLeft(2, '0')}/${DateTime.parse(rawDate).year}'
@@ -1977,7 +2101,7 @@ class _SigningLinkDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AlertDialog(
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-    title: const Text('✅ Cession en cours', style: TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700, fontSize: 16)),
+    title: const Text('Cession en cours', style: TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700, fontSize: 16)),
     content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (hasAccount)
         const Text('Une notification a été envoyée à l\'acquéreur. L\'animal reste dans votre compte jusqu\'à votre confirmation finale.')
@@ -2004,11 +2128,11 @@ class _SigningLinkDialog extends StatelessWidget {
             builder: (_) => ContratSignaturePage(cessionToken: token),
           ));
         },
-        child: const Text('✍️ Signer dans l\'appli', style: TextStyle(color: Color(0xFF0C5C6C), fontFamily: 'Galey')),
+        child: const Text('Signer dans l\'appli', style: TextStyle(color: Color(0xFF0C5C6C), fontFamily: 'Galey')),
       ),
       TextButton(
         onPressed: () { Clipboard.setData(ClipboardData(text: url)); Navigator.pop(context); },
-        child: const Text('📋 Copier le lien', style: TextStyle(color: Color(0xFF0C5C6C), fontFamily: 'Galey')),
+        child: const Text('Copier le lien', style: TextStyle(color: Color(0xFF0C5C6C), fontFamily: 'Galey')),
       ),
       TextButton(
         onPressed: () => Navigator.pop(context),

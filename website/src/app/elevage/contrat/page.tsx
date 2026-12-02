@@ -129,6 +129,9 @@ export default function ContratsPage() {
   const [selectedAnimal, setSelectedAnimal] = useState<Animal | null>(null);
   const [acqRaisonSociale, setAcqRaisonSociale] = useState('');
   const [acqSiret, setAcqSiret]       = useState('');
+  const [acqRna, setAcqRna]           = useState('');
+  // Qualité transmise par la cession (particulier / eleveur / refuge / autre).
+  const [acqQualite, setAcqQualite]   = useState('');
   const [acqNom, setAcqNom]           = useState('');
   const [acqPrenom, setAcqPrenom]     = useState('');
   const [acqEmail, setAcqEmail]       = useState('');
@@ -186,7 +189,7 @@ export default function ContratsPage() {
         animal_id: string; animal_nom: string;
         form_type?: string;
         acq_is_eleveur?: boolean;
-        acq_raison_sociale?: string; acq_siret?: string;
+        acq_raison_sociale?: string; acq_siret?: string; acq_rna?: string; acq_qualite?: string;
         acq_prenom?: string; acq_nom_famille?: string;
         // legacy fallback
         acq_nom?: string;
@@ -206,7 +209,9 @@ export default function ContratsPage() {
       if (p.acq_is_eleveur) {
         setAcqRaisonSociale(p.acq_raison_sociale ?? '');
         setAcqSiret(p.acq_siret ?? '');
+        setAcqRna(p.acq_rna ?? '');
       }
+      if (p.acq_qualite) setAcqQualite(p.acq_qualite);
       if (p.acq_prenom !== undefined) {
         setAcqPrenom(p.acq_prenom);
         setAcqNom(p.acq_nom_famille ?? '');
@@ -438,7 +443,7 @@ export default function ContratsPage() {
     const elv = eleveurInfo();
     const acqNomFull = `${acqPrenom} ${acqNom}`.trim();
     const opts = { animalId: selectedAnimal.id, supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL!, supabaseKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY! };
-    const dataContrat = { nom: acqNomFull, prenom: acqPrenom, nomFamille: acqNom, adresse: acqAdresse, email: acqEmail, tel: acqTel, prix, dateCession: dateDoc, notes, ...tvaFields };
+    const dataContrat = { nom: acqNomFull, prenom: acqPrenom, nomFamille: acqNom, adresse: acqAdresse, email: acqEmail, tel: acqTel, prix, dateCession: dateDoc, notes, raisonSociale: acqRaisonSociale.trim(), siret: acqSiret.trim(), rna: acqRna.trim(), ...tvaFields };
     const elvInfo = { nom: elv.nom, adresse: elv.adresse, email: elv.email, siret: elv.siret, tel: elv.tel, representant: elv.representant };
     const animalEnrichi = animalEnrichiForm();
 
@@ -496,7 +501,7 @@ export default function ContratsPage() {
     if (!selectedAnimal || !profile) { alert('Sélectionnez un animal d\'abord.'); return; }
     const elv = eleveurInfo();
     const acqNomFull = `${acqPrenom} ${acqNom}`.trim();
-    const dataContrat = { nom: acqNomFull, prenom: acqPrenom, nomFamille: acqNom, adresse: acqAdresse, email: acqEmail, tel: acqTel, prix, dateCession: dateDoc, notes, ...tvaFields };
+    const dataContrat = { nom: acqNomFull, prenom: acqPrenom, nomFamille: acqNom, adresse: acqAdresse, email: acqEmail, tel: acqTel, prix, dateCession: dateDoc, notes, raisonSociale: acqRaisonSociale.trim(), siret: acqSiret.trim(), rna: acqRna.trim(), ...tvaFields };
     const elvInfo = { nom: elv.nom, adresse: elv.adresse, email: elv.email, siret: elv.siret, tel: elv.tel, representant: elv.representant };
     const animalEnrichi = animalEnrichiForm();
     const opts = { animalId: selectedAnimal.id, supabaseUrl: '', supabaseKey: '' };
@@ -513,7 +518,8 @@ export default function ContratsPage() {
     if (!user || !ownerUid || !selectedAnimal) return null;
     const titreLabel = formType === 'contrat_vente' ? 'Contrat de vente' : formType === 'contrat_reservation' ? 'Contrat de réservation' : formType === 'contrat_saillie' ? 'Contrat de saillie' : 'Certificat de cession';
     // Résoudre l'acquéreur PetsMatch (uid + profil qui recevra l'animal)
-    const qualiteAcq = acqRaisonSociale.trim() || acqSiret.trim() ? 'eleveur' : 'particulier';
+    const morale = !!(acqRaisonSociale.trim() || acqSiret.trim() || acqRna.trim());
+    const qualiteAcq = acqQualite || (morale ? 'eleveur' : 'particulier');
     let acqUid: string | null = null;
     let acqProfileId: string | null = null;
     if (acqEmail.trim()) {
@@ -533,7 +539,10 @@ export default function ContratsPage() {
       metadata: {
         acquereur_raison_sociale: acqRaisonSociale || null,
         acquereur_siret:     acqSiret || null,
-        acquereur_nom:       `${acqPrenom} ${acqNom}`.trim(),
+        acquereur_rna:       acqRna || null,
+        acquereur_personne_morale: morale,
+        // Identité principale : la structure pour une personne morale.
+        acquereur_nom:       acqRaisonSociale.trim() || `${acqPrenom} ${acqNom}`.trim(),
         acquereur_prenom:    acqPrenom || null,
         acquereur_nom_famille: acqNom || null,
         ...(acqUid ? { acquereur_uid: acqUid } : {}),
@@ -901,7 +910,10 @@ export default function ContratsPage() {
 
             {/* Infos acquéreur */}
             <div><label className="text-xs text-gray-500 mb-1 block">Raison sociale (entreprise / élevage)</label><input value={acqRaisonSociale} onChange={e => setAcqRaisonSociale(e.target.value)} placeholder="Nom de l'entreprise ou de l'élevage" className={iCls} /></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">SIRET</label><input value={acqSiret} onChange={e => setAcqSiret(e.target.value)} placeholder="14 chiffres" className={iCls} /></div>
+            <div className="grid grid-cols-2 gap-3">
+              <div><label className="text-xs text-gray-500 mb-1 block">SIRET</label><input value={acqSiret} onChange={e => setAcqSiret(e.target.value)} placeholder="14 chiffres" className={iCls} /></div>
+              <div><label className="text-xs text-gray-500 mb-1 block">RNA (association)</label><input value={acqRna} onChange={e => setAcqRna(e.target.value.toUpperCase())} placeholder="W123456789" className={iCls} /></div>
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <div><label className="text-xs text-gray-500 mb-1 block">Prénom</label><input value={acqPrenom} onChange={e => setAcqPrenom(e.target.value)} className={iCls} /></div>
               <div><label className="text-xs text-gray-500 mb-1 block">Nom</label><input value={acqNom} onChange={e => setAcqNom(e.target.value)} className={iCls} /></div>

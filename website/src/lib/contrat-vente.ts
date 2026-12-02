@@ -59,6 +59,25 @@ export interface DataContrat {
   /** Réservation : âge minimum de vente / délai de récupération (au choix du vendeur). */
   ageVente?: string;
   delaiRecuperation?: string;
+  /** Acquéreur personne morale (élevage, refuge, association, société) :
+   *  la structure est la partie, prenom / nomFamille désignent son représentant. */
+  raisonSociale?: string;
+  siret?: string;
+  rna?: string;
+}
+
+/** Bloc HTML « structure acquéreuse » (vide pour une personne physique). */
+function structureAcquereurHTML(data: DataContrat, ligne: (label: string, v?: string) => string): string {
+  const rs = (data.raisonSociale ?? '').trim();
+  if (!rs) return '';
+  return ligne('Raison sociale', rs) + (data.siret ? ligne('SIRET', data.siret) : '') + (data.rna ? ligne('RNA', data.rna) : '');
+}
+
+/** Nom de signature : « Structure, représentée par Prénom Nom ». */
+function signataireAcquereur(data: DataContrat, personne: string): string {
+  const rs = (data.raisonSociale ?? '').trim();
+  if (!rs) return personne;
+  return personne ? `${rs}, représentée par ${personne}` : rs;
 }
 
 // ⚠️ Garder identique à `_termes()` de l'appli (lib/pages/eleveur/animaux/contrat_pdf.dart).
@@ -829,8 +848,8 @@ ${line('Email', eleveur.email)}
 
 <div class="parties">
 <div class="lbl-strong">ET :</div>
-${line('Acheteur', acheteurLabel)}
-${line('Demeurant à', data.adresse)}
+${structureAcquereurHTML(data, line)}${line(data.raisonSociale ? 'Représentée par' : 'Acheteur', acheteurLabel)}
+${line(data.raisonSociale ? 'Siège' : 'Demeurant à', data.adresse)}
 ${line('Ville, code postal', villeCp)}
 ${line('Téléphone', data.tel)}
 ${line('Email', data.email)}
@@ -857,7 +876,7 @@ ${conditionsParticulieres}
   <div class="copy-banner">Contrat établi en deux exemplaires originaux, un pour chaque partie.</div>
   <div class="sign-row">
     ${signBlock('vendeur', eleveur.nom, sigElv)}
-    ${signBlock('acheteur', acheteurLabel, sigAcq)}
+    ${signBlock('acheteur', signataireAcquereur(data, acheteurLabel), sigAcq)}
   </div>
 </div>
 
@@ -873,7 +892,7 @@ ${hasSign ? `
     <button class="sig-clear" onclick="clearSig(0)">✕ Effacer</button>
   </div>
   <div class="sig-pad">
-    <div class="sig-pad-label">✍️ Acheteur — ${acheteurLabel || '…'}</div>
+    <div class="sig-pad-label">✍️ Acheteur — ${signataireAcquereur(data, acheteurLabel) || '…'}</div>
     <canvas id="sigAcheteur" class="sig-canvas" width="220" height="80"></canvas>
     <button class="sig-clear" onclick="clearSig(1)">✕ Effacer</button>
   </div>
@@ -903,7 +922,8 @@ export function generateCertificatCessionHTML(
   const today = new Date().toLocaleDateString('fr-FR');
   const dn = animal.date_naissance ? new Date(animal.date_naissance).toLocaleDateString('fr-FR') : '';
   const dateVente = data.dateCession ? new Date(data.dateCession).toLocaleDateString('fr-FR') : today;
-  const acqNom = data.nom ?? '';
+  const acqNom = signataireAcquereur(data, [data.prenom, data.nomFamille].filter(Boolean).join(' ') || (data.raisonSociale ? '' : (data.nom ?? ''))) || (data.nom ?? '');
+  const ligneCert = (label: string, v?: string) => `${label} : <span class="e wide" contenteditable="true">${v ?? ''}</span><br>`;
   const espece = animal.espece ? (animal.espece.charAt(0).toUpperCase() + animal.espece.slice(1)) : '—';
   const animalId = opts?.animalId ?? '';
   const sbUrl    = opts?.supabaseUrl ?? '';
@@ -944,9 +964,9 @@ ${eleveur.nom}${eleveur.adresse ? `, ${eleveur.adresse}` : ''}${eleveur.siret ? 
 
 <div class="parties">
 <strong>Acquéreur</strong><br>
-Civilité : <span class="e" contenteditable="true" data-ph="M. / Mme">${data.civilite ?? ''}</span><br>
-Nom / Prénom : <span class="e wide" contenteditable="true" data-ph="Nom et prénom">${[data.prenom, data.nomFamille].filter(Boolean).join(' ') || acqNom}</span><br>
-Demeurant à : <span class="e full" contenteditable="true" data-ph="Adresse complète">${data.adresse ?? ''}</span><br>
+${structureAcquereurHTML(data, ligneCert)}${data.raisonSociale ? '' : `Civilité : <span class="e" contenteditable="true" data-ph="M. / Mme">${data.civilite ?? ''}</span><br>`}
+${data.raisonSociale ? 'Représentée par' : 'Nom / Prénom'} : <span class="e wide" contenteditable="true" data-ph="Nom et prénom">${[data.prenom, data.nomFamille].filter(Boolean).join(' ') || (data.raisonSociale ? '' : acqNom)}</span><br>
+${data.raisonSociale ? 'Siège' : 'Demeurant à'} : <span class="e full" contenteditable="true" data-ph="Adresse complète">${data.adresse ?? ''}</span><br>
 Ville, code postal : <span class="e wide" contenteditable="true" data-ph="CP Ville">${[data.cp, data.ville].filter(Boolean).join(' ')}</span><br>
 Email : <span class="e wide" contenteditable="true" data-ph="Email">${data.email ?? ''}</span><br>
 Téléphone : <span class="e wide" contenteditable="true" data-ph="Téléphone">${data.tel ?? ''}</span>
@@ -1047,7 +1067,9 @@ export function generateContratReservationHTML(
   const jeune = t.jeune;
   const today = new Date().toLocaleDateString('fr-FR');
   const dn = animal.date_naissance ? new Date(animal.date_naissance).toLocaleDateString('fr-FR') : '';
-  const acqNom    = [data.prenom, data.nomFamille].filter(Boolean).join(' ') || (data.nom ?? '');
+  const acqPersonne = [data.prenom, data.nomFamille].filter(Boolean).join(' ') || (data.raisonSociale ? '' : (data.nom ?? ''));
+  const acqNom    = signataireAcquereur(data, acqPersonne) || (data.nom ?? '');
+  const ligneResa = (label: string, v?: string) => `${label} : <span class="e wide" contenteditable="true">${v ?? ''}</span><br>`;
   // Mode de paiement de l'acompte et tranche de stérilisation (modèle éleveur,
   // miroir de contratReservationPdfBytes dans l'appli).
   const mpA = (data.modePaiement ?? '').toLowerCase();
@@ -1100,9 +1122,9 @@ ${eleveur.nom}${eleveur.representant && eleveur.representant !== eleveur.nom ? `
 <div class="between">ET :</div>
 
 <div class="parties">
-<span class="cb" onclick="toggleCb(this)">${data.civilite === 'M.' || data.civilite === 'Monsieur' ? '☑' : '☐'}</span> Monsieur &nbsp; <span class="cb" onclick="toggleCb(this)">${data.civilite === 'Mme' || data.civilite === 'Madame' ? '☑' : '☐'}</span> Madame<br>
-Nom : <span class="e wide" contenteditable="true" data-ph="Nom">${data.nomFamille ?? (acqNom ? acqNom.split(' ').slice(-1)[0] : '')}</span> &nbsp;
-Prénom : <span class="e wide" contenteditable="true" data-ph="Prénom">${data.prenom ?? (acqNom ? acqNom.split(' ').slice(0,-1).join(' ') : '')}</span><br>
+${structureAcquereurHTML(data, ligneResa)}${data.raisonSociale ? 'Représentée par :<br>' : ''}<span class="cb" onclick="toggleCb(this)">${data.civilite === 'M.' || data.civilite === 'Monsieur' ? '☑' : '☐'}</span> Monsieur &nbsp; <span class="cb" onclick="toggleCb(this)">${data.civilite === 'Mme' || data.civilite === 'Madame' ? '☑' : '☐'}</span> Madame<br>
+Nom : <span class="e wide" contenteditable="true" data-ph="Nom">${data.nomFamille ?? (acqPersonne ? acqPersonne.split(' ').slice(-1)[0] : '')}</span> &nbsp;
+Prénom : <span class="e wide" contenteditable="true" data-ph="Prénom">${data.prenom ?? (acqPersonne ? acqPersonne.split(' ').slice(0,-1).join(' ') : '')}</span><br>
 Demeurant à : <span class="e full" contenteditable="true" data-ph="Adresse">${data.adresse ?? ''}</span>
 Ville, code postal : <span class="e wide" contenteditable="true" data-ph="Ville, code postal">${[data.cp, data.ville].filter(Boolean).join(' ')}</span><br>
 Téléphone : <span class="e wide" contenteditable="true" data-ph="Téléphone">${data.tel ?? ''}</span> &nbsp;

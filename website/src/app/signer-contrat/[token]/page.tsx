@@ -226,6 +226,9 @@ export default function SignerContratPage({ params }: { params: Promise<{ token:
         clausesOff: Array.isArray(clausesOffMeta) ? (clausesOffMeta as string[]) : [],
         mediateurNom: meta.mediateur_nom ?? '',
         mediateurUrl: meta.mediateur_url ?? '',
+        raisonSociale: (meta as Record<string, string>).acquereur_raison_sociale ?? '',
+        siret: (meta as Record<string, string>).acquereur_siret ?? '',
+        rna: (meta as Record<string, string>).acquereur_rna ?? '',
       };
       const opts = {
         animalId: '',

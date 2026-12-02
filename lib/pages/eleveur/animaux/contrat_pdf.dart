@@ -80,6 +80,19 @@ pw.TextStyle _artTitle() => pw.TextStyle(fontSize: 10, color: _teal, fontWeight:
 
 /// « Label : » (gras) + valeur, une info par ligne.
 /// Ligne **omise** si la valeur est vide (pas de tiret ni de blanc à remplir).
+/// Acquéreur personne morale (élevage, refuge, société) : la structure est la
+/// partie, prénom / nom désignent son représentant (miroir site : contrat-vente.ts).
+List<pw.Widget> _structureAcheteur(String rs, String siret, String rna) => rs.trim().isEmpty
+    ? const []
+    : [_line('Raison sociale', rs), _line('SIRET', siret), _line('RNA', rna)];
+
+/// Nom de signature : « Structure, représentée par Prénom Nom ».
+String _signataireAcheteur(String rs, String personne) {
+  final r = rs.trim();
+  if (r.isEmpty) return personne;
+  return personne.trim().isEmpty ? r : '$r, représentée par $personne';
+}
+
 pw.Widget _line(String label, String? value) {
   if (value == null || value.trim().isEmpty) return pw.SizedBox();
   return pw.Padding(
@@ -229,6 +242,7 @@ Future<Uint8List> contratVentePdfBytes({
   String mediateurNom = 'Yves Legeay', String mediateurUrl = 'https://snpcc.com/',
   String? sterilisationClause, String villeSignature = '',
   Set<String> clausesOff = const {},
+  String raisonSocialeAcheteur = '', String siretAcheteur = '', String rnaAcheteur = '',
 }) async => (await _contratVenteDoc(
       animal: animal, eleveur: eleveur, acquereurNom: acquereurNom, acquereurAdresse: acquereurAdresse,
       acquereurEmail: acquereurEmail, acquereurTel: acquereurTel, prix: prix, dateCession: dateCession,
@@ -239,6 +253,7 @@ Future<Uint8List> contratVentePdfBytes({
       mediateurNom: mediateurNom, mediateurUrl: mediateurUrl,
       montantTranche2: montantTranche2, sterilisationClause: sterilisationClause,
       villeSignature: villeSignature, clausesOff: clausesOff,
+      raisonSocialeAcheteur: raisonSocialeAcheteur, siretAcheteur: siretAcheteur, rnaAcheteur: rnaAcheteur,
     )).save();
 
 Future<pw.Document> _contratVenteDoc({
@@ -254,6 +269,7 @@ Future<pw.Document> _contratVenteDoc({
   String mediateurNom = 'Yves Legeay', String mediateurUrl = 'https://snpcc.com/',
   String? sterilisationClause, String villeSignature = '',
   Set<String> clausesOff = const {},
+  String raisonSocialeAcheteur = '', String siretAcheteur = '', String rnaAcheteur = '',
 }) async {
   final pdf = pw.Document(theme: await _pdfTheme());
   final t = _termes(animal['espece'] as String?);
@@ -424,8 +440,9 @@ Future<pw.Document> _contratVenteDoc({
 
       pw.Text('ET :', style: _bold()),
       pw.SizedBox(height: 3),
-      _line('Acheteur', acheteurLabel.isEmpty ? null : acheteurLabel),
-      _line('Demeurant à', acquereurAdresse),
+      ..._structureAcheteur(raisonSocialeAcheteur, siretAcheteur, rnaAcheteur),
+      _line(raisonSocialeAcheteur.trim().isEmpty ? 'Acheteur' : 'Représentée par', acheteurLabel.isEmpty ? null : acheteurLabel),
+      _line(raisonSocialeAcheteur.trim().isEmpty ? 'Demeurant à' : 'Siège', acquereurAdresse),
       _line('Ville, code postal', [cpAcheteur, villeAcheteur].where((s) => s.trim().isNotEmpty).join(' ')),
       _line('Téléphone', acquereurTel),
       _line('Email', acquereurEmail),
@@ -449,7 +466,7 @@ Future<pw.Document> _contratVenteDoc({
       pw.Row(children: [
         _signBlock('Le Vendeur', p.eleveurNom, signature: sigVendeur),
         pw.SizedBox(width: 16),
-        _signBlock('L\'Acheteur', acheteurLabel, signature: sigAcheteur),
+        _signBlock('L\'Acheteur', _signataireAcheteur(raisonSocialeAcheteur, acheteurLabel), signature: sigAcheteur),
       ]),
       pw.SizedBox(height: 6),
       pw.Center(child: pw.Text('$today · PetsMatch', style: _small())),
@@ -484,6 +501,7 @@ Future<Uint8List> certificatCessionPdfBytes({
   String cpAcheteur = '', String villeAcheteur = '',
   String modePaiement = '', String tva = '', String tvaTaux = '',
   String? sterilisationClause, String villeSignature = '',
+  String raisonSocialeAcheteur = '', String siretAcheteur = '', String rnaAcheteur = '',
 }) async => (await _certificatCessionDoc(
       animal: animal, eleveur: eleveur, acquereurNom: acquereurNom, acquereurAdresse: acquereurAdresse,
       acquereurEmail: acquereurEmail, acquereurTel: acquereurTel, prix: prix, dateCession: dateCession,
@@ -492,6 +510,7 @@ Future<Uint8List> certificatCessionPdfBytes({
       cpAcheteur: cpAcheteur, villeAcheteur: villeAcheteur, modePaiement: modePaiement,
       tva: tva, tvaTaux: tvaTaux,
       sterilisationClause: sterilisationClause, villeSignature: villeSignature,
+      raisonSocialeAcheteur: raisonSocialeAcheteur, siretAcheteur: siretAcheteur, rnaAcheteur: rnaAcheteur,
     )).save();
 
 Future<pw.Document> _certificatCessionDoc({
@@ -504,6 +523,7 @@ Future<pw.Document> _certificatCessionDoc({
   String cpAcheteur = '', String villeAcheteur = '',
   String modePaiement = '', String tva = '', String tvaTaux = '',
   String? sterilisationClause, String villeSignature = '',
+  String raisonSocialeAcheteur = '', String siretAcheteur = '', String rnaAcheteur = '',
 }) async {
   final pdf = pw.Document(theme: await _pdfTheme());
   final t = _termes(animal['espece'] as String?);
@@ -539,8 +559,9 @@ Future<pw.Document> _certificatCessionDoc({
       pw.SizedBox(height: 8),
       pw.Text('ET :', style: _bold()),
       pw.SizedBox(height: 3),
-      _line('Acquéreur', acqLabel.isEmpty ? null : acqLabel),
-      _line('Demeurant à', acquereurAdresse),
+      ..._structureAcheteur(raisonSocialeAcheteur, siretAcheteur, rnaAcheteur),
+      _line(raisonSocialeAcheteur.trim().isEmpty ? 'Acquéreur' : 'Représentée par', acqLabel.isEmpty ? null : acqLabel),
+      _line(raisonSocialeAcheteur.trim().isEmpty ? 'Demeurant à' : 'Siège', acquereurAdresse),
       _line('Ville, code postal', [cpAcheteur, villeAcheteur].where((s) => s.trim().isNotEmpty).join(' ')),
       _line('Téléphone', acquereurTel),
       _line('Email', acquereurEmail),
@@ -606,7 +627,7 @@ Future<pw.Document> _certificatCessionDoc({
       pw.Row(children: [
         _signBlock('Le Vendeur', p.eleveurNom, signature: sigVendeur),
         pw.SizedBox(width: 16),
-        _signBlock('L\'Acquéreur', acqLabel, signature: sigAcheteur),
+        _signBlock('L\'Acquéreur', _signataireAcheteur(raisonSocialeAcheteur, acqLabel), signature: sigAcheteur),
       ]),
       pw.SizedBox(height: 6),
       pw.Center(child: pw.Text('$today - PetsMatch. Ne remplace pas les obligations légales d\'identification (I-CAD)', style: _small())),
@@ -1894,6 +1915,7 @@ Future<Uint8List> contratReservationPdfBytes({
   String ageMinimumVente = '12 semaines', String delaiRecuperation = '6 mois',
   DateTime? dateReservation, String notes = '',
   String? sigVendeur, String? sigAcheteur, String villeSignature = '',
+  String raisonSocialeAcheteur = '', String siretAcheteur = '', String rnaAcheteur = '',
 }) async {
   final pdf = pw.Document(theme: await _pdfTheme());
   final t = _termes(animal['espece'] as String?);
@@ -2034,8 +2056,9 @@ Future<Uint8List> contratReservationPdfBytes({
       pw.SizedBox(height: 10),
       pw.Text('ET :', style: _bold()),
       pw.SizedBox(height: 3),
-      _line('Nom', acheteurLabel.isEmpty ? null : acheteurLabel),
-      _line('Demeurant à', acquereurAdresse),
+      ..._structureAcheteur(raisonSocialeAcheteur, siretAcheteur, rnaAcheteur),
+      _line(raisonSocialeAcheteur.trim().isEmpty ? 'Nom' : 'Représentée par', acheteurLabel.isEmpty ? null : acheteurLabel),
+      _line(raisonSocialeAcheteur.trim().isEmpty ? 'Demeurant à' : 'Siège', acquereurAdresse),
       _line('Ville, code postal', [cpAcheteur, villeAcheteur].where((s) => s.trim().isNotEmpty).join(' ')),
       _line('Téléphone', acquereurTel),
       _line('Email', acquereurEmail),
@@ -2054,7 +2077,7 @@ Future<Uint8List> contratReservationPdfBytes({
       pw.Row(children: [
         _signBlock(vendeurLbl, p.eleveurNom, signature: sigVendeur),
         pw.SizedBox(width: 16),
-        _signBlock(acheteurLbl, acheteurLabel, signature: sigAcheteur),
+        _signBlock(acheteurLbl, _signataireAcheteur(raisonSocialeAcheteur, acheteurLabel), signature: sigAcheteur),
       ]),
       pw.SizedBox(height: 6),
       pw.Center(child: pw.Text('$today · PetsMatch', style: _small())),

@@ -23,7 +23,10 @@ String adresseComplete(dynamic adresse, dynamic cp, dynamic ville, {dynamic rue}
 /// corrigées à la main (`editable` = aucun compte PetsMatch actif derrière —
 /// sinon c'est le propriétaire lui-même qui maîtrise ses données).
 class AcquereurContact {
-  final Map<String, String> data; // prenom, nom, tel, email, adresse
+  /// prenom, nom, tel, email, adresse — et pour une personne morale
+  /// (élevage, refuge, société) raison_sociale, siret, rna : prenom / nom
+  /// désignent alors son représentant.
+  final Map<String, String> data;
   final bool editable;
   const AcquereurContact(this.data, this.editable);
   String get prenom => data['prenom'] ?? '';
@@ -31,6 +34,9 @@ class AcquereurContact {
   String get tel => data['tel'] ?? '';
   String get email => data['email'] ?? '';
   String get adresse => data['adresse'] ?? '';
+  String get raisonSociale => data['raison_sociale'] ?? '';
+  String get siret => data['siret'] ?? '';
+  String get rna => data['rna'] ?? '';
   bool get isEmpty => data.isEmpty;
 }
 
@@ -95,6 +101,9 @@ Future<AcquereurContact> fetchContactAcquereur(
         put('tel', manuel['tel']);
         put('email', manuel['email']);
         put('adresse', manuel['adresse']);
+        put('raison_sociale', manuel['raison_sociale']);
+        put('siret', manuel['siret']);
+        put('rna', manuel['rna']);
       }
     } catch (_) {}
   }
@@ -107,8 +116,11 @@ Future<AcquereurContact> fetchContactAcquereur(
         .order('created_at', ascending: false)
         .limit(1).maybeSingle();
     final m = (doc?['metadata'] as Map?)?.cast<String, dynamic>() ?? {};
+    put('raison_sociale', m['acquereur_raison_sociale']);
+    put('siret', m['acquereur_siret']);
+    put('rna', m['acquereur_rna']);
     put('prenom', m['acquereur_prenom']);
-    put('nom', m['acquereur_nom_famille'] ?? m['acquereur_nom']);
+    put('nom', m['acquereur_nom_famille'] ?? (m['acquereur_raison_sociale'] != null ? null : m['acquereur_nom']));
     put('tel', m['acquereur_tel']);
     put('email', m['acquereur_email']);
     put('adresse', joinNonEmpty([
@@ -166,7 +178,8 @@ Future<AcquereurContact> fetchContactAcquereur(
     }
   } catch (_) {}
 
-  put('nom', animal['destinataire_nom']);
+  // Personne morale : destinataire_nom = nom de la structure, pas de la personne.
+  if ((out['raison_sociale'] ?? '').isEmpty) put('nom', animal['destinataire_nom']);
   if (!cpRe.hasMatch(out['adresse'] ?? '')) {
     try {
       final an = await supa.from('animaux')
@@ -316,6 +329,7 @@ class _ContactAcquereurButtonState extends State<ContactAcquereurButton> {
     var c = reserve && reservationId == null ? AcquereurContact(initial.data, false) : initial;
     var editing = false;
     final nom = animal['nom'] as String? ?? 'l\'animal';
+    final raisonSocialeCtrl = TextEditingController(text: c.raisonSociale);
     final prenomCtrl = TextEditingController(text: c.prenom);
     final nomCtrl = TextEditingController(text: c.nom);
     final telCtrl = TextEditingController(text: c.tel);
@@ -361,7 +375,11 @@ class _ContactAcquereurButtonState extends State<ContactAcquereurButton> {
               ],
               const SizedBox(height: 12),
               if (editing) ...[
-                _field(prenomCtrl, 'Prénom'),
+                if (c.raisonSociale.isNotEmpty) ...[
+                  _field(raisonSocialeCtrl, 'Raison sociale'),
+                  const SizedBox(height: 8),
+                ],
+                _field(prenomCtrl, c.raisonSociale.isNotEmpty ? 'Prénom du représentant' : 'Prénom'),
                 const SizedBox(height: 8),
                 _field(nomCtrl, 'Nom'),
                 const SizedBox(height: 8),
@@ -380,7 +398,10 @@ class _ContactAcquereurButtonState extends State<ContactAcquereurButton> {
                   Expanded(child: ElevatedButton(
                     onPressed: saving ? null : () async {
                       setSheet(() => saving = true);
+                      // Garde les champs non affichés (SIRET, RNA, qualité).
                       final data = {
+                        ...c.data,
+                        if (c.raisonSociale.isNotEmpty) 'raison_sociale': raisonSocialeCtrl.text.trim(),
                         'prenom': prenomCtrl.text.trim(),
                         'nom': nomCtrl.text.trim(),
                         'tel': telCtrl.text.trim(),
@@ -414,8 +435,13 @@ class _ContactAcquereurButtonState extends State<ContactAcquereurButton> {
                   Text(reserve && reservationId == null ? 'Aucune réservation active pour cet animal.' : 'Aucune coordonnée enregistrée pour cet animal.',
                       style: TextStyle(fontFamily: 'Galey', fontSize: 13, color: Colors.grey.shade600))
                 else ...[
+                  if (c.raisonSociale.isNotEmpty)
+                    _line(Icons.business_outlined, c.raisonSociale),
                   if ([c.prenom, c.nom].where((e) => e.isNotEmpty).isNotEmpty)
-                    _line(Icons.person_outline, [c.prenom, c.nom].where((e) => e.isNotEmpty).join(' ')),
+                    _line(Icons.person_outline, '${c.raisonSociale.isNotEmpty ? 'Représentant : ' : ''}'
+                        '${[c.prenom, c.nom].where((e) => e.isNotEmpty).join(' ')}'),
+                  if (c.siret.isNotEmpty) _line(Icons.badge_outlined, 'SIRET ${c.siret}'),
+                  if (c.rna.isNotEmpty) _line(Icons.badge_outlined, 'RNA ${c.rna}'),
                   if (c.tel.isNotEmpty) _line(Icons.phone_outlined, c.tel,
                       onTap: () => _openUri(context, Uri(scheme: 'tel', path: _telDigits(c.tel)))),
                   if (c.email.isNotEmpty) _line(Icons.mail_outline, c.email,
@@ -441,7 +467,7 @@ class _ContactAcquereurButtonState extends State<ContactAcquereurButton> {
         ),
       ),
     );
-    prenomCtrl.dispose(); nomCtrl.dispose(); telCtrl.dispose();
+    raisonSocialeCtrl.dispose(); prenomCtrl.dispose(); nomCtrl.dispose(); telCtrl.dispose();
     emailCtrl.dispose(); adresseCtrl.dispose();
   }
 
