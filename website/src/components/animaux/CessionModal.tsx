@@ -976,7 +976,7 @@ Céder quand même ?`)) return;
               )}
 
               <div>
-                {morale && <p className="text-xs font-semibold text-gray-500 mb-1">{lib.representant}{reqMark}</p>}
+                {morale && <p className="text-xs font-semibold text-gray-500 mb-1">{lib.representant} <span className="font-normal text-gray-400">(facultatif)</span></p>}
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     {!morale && <label className="block text-xs font-semibold text-gray-500 mb-1">Prénom{reqMark}</label>}

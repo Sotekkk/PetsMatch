@@ -1374,7 +1374,7 @@ class _CessionSheetState extends State<CessionSheet> {
       ],
       const SizedBox(height: 10),
       if (morale)
-        _FieldBlock(_req(lib.representant), child: Row(children: [
+        _FieldBlock('${lib.representant} (facultatif)', child: Row(children: [
           Expanded(child: champ(_prenomCtrl, 'Prénom', cap: TextCapitalization.words)),
           const SizedBox(width: 8),
           Expanded(child: champ(_nomCtrl, 'Nom', cap: TextCapitalization.words)),

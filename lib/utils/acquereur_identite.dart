@@ -4,7 +4,7 @@
 /// - Particulier : personne physique (prénom + nom).
 /// - Éleveur, Refuge / Association : personne morale — l'identité principale
 ///   est la structure (raison sociale), `prenom` / `nom` désignent alors son
-///   responsable ou représentant.
+///   responsable ou représentant (facultatif : le nom de la structure suffit).
 /// - Autre : au choix, personne physique ou personne morale.
 ///
 /// Stockage (compatible avec les anciennes cessions) : `destinataire_nom` /
@@ -125,7 +125,6 @@ String? erreurIdentite(IdentiteAcquereur i, {bool reCession = false}) {
   if (_p(i.siret).isNotEmpty && !siretValide(i.siret)) return 'Le numéro SIRET doit comporter 14 chiffres.';
   if (_p(i.rna).isNotEmpty && !rnaValide(i.rna)) return 'Le numéro RNA commence par W suivi de 9 chiffres.';
   if (reCession) return null;
-  if (i.morale && (_p(i.prenom).isEmpty || _p(i.nom).isEmpty)) return '${lib.representant} : prénom et nom requis.';
   if (_p(i.email).isEmpty) return "L'email est requis.";
   if (_p(i.tel).isEmpty) return 'Le téléphone est requis.';
   if (_p(i.adresse).isEmpty) return '${lib.adresse} : champ obligatoire.';

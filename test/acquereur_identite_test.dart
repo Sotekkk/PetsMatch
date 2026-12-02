@@ -15,7 +15,14 @@ void main() {
         email: 'a@b.fr', tel: '06', adresse: adresse)), isNotNull);
   });
 
-  test('éleveur : la structure est l\'identité principale, le responsable est requis', () {
+  test('éleveur : la structure est l\'identité principale, le responsable est facultatif', () {
+    const sansResponsable = IdentiteAcquereur(qualite: 'eleveur', raisonSociale: 'Élevage du Val',
+        email: 'contact@elevage.fr', tel: '0600000000', adresse: adresse);
+    expect(erreurIdentite(sansResponsable), isNull);
+    expect(nomAffiche(sansResponsable), 'Élevage du Val');
+    expect(mentionsComplementaires(sansResponsable), isEmpty);
+    expect(erreurIdentite(const IdentiteAcquereur(qualite: 'refuge', raisonSociale: 'Refuge des Collines',
+        email: 'a@refuge.fr', tel: '0600000000', adresse: adresse)), isNull);
     const i = IdentiteAcquereur(qualite: 'eleveur', raisonSociale: 'Élevage des Grands Prés',
         prenom: 'Jean', nom: 'Dupont', siret: '123 456 789 00012',
         email: 'contact@elevage.fr', tel: '0600000000', adresse: adresse);

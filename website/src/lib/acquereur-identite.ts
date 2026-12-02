@@ -5,7 +5,7 @@
  * - Particulier : personne physique (prénom + nom).
  * - Éleveur, Refuge / Association : personne morale — l'identité principale
  *   est la structure (raison sociale), `prenom` / `nom` désignent alors son
- *   responsable ou représentant.
+ *   responsable ou représentant (facultatif : le nom de la structure suffit).
  * - Autre : au choix, personne physique ou personne morale.
  *
  * Stockage (compatible avec les anciennes cessions) : `destinataire_nom` /
@@ -115,7 +115,6 @@ export function erreurIdentite(i: IdentiteAcquereur, { reCession = false } = {})
   if (propre(i.siret) && !siretValide(i.siret)) return 'Le numéro SIRET doit comporter 14 chiffres.';
   if (propre(i.rna) && !rnaValide(i.rna)) return 'Le numéro RNA commence par W suivi de 9 chiffres.';
   if (reCession) return null;
-  if (morale && (!propre(i.prenom) || !propre(i.nom))) return `${lib.representant} : prénom et nom requis.`;
   if (!propre(i.email)) return "L'email est requis.";
   if (!propre(i.tel)) return 'Le téléphone est requis.';
   if (!propre(i.adresse)) return `${lib.adresse} : champ obligatoire.`;
