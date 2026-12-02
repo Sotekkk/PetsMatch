@@ -33,6 +33,7 @@ interface Animal {
   nom_mere?: string;
   puce_mere?: string;
   date_naissance_mere?: string | null;
+  cree_par_pro_profile_id?: string | null;
   uid_eleveur?: string;
   is_association?: boolean | null;
   _viaMouvement?: boolean;
@@ -171,7 +172,7 @@ export function RegistreEntreeSortieComponent({ isAssociation = false }: { isAss
   async function loadData() {
     if (!user) return;
     try {
-      const cols = 'id, nom, espece, race, sexe, identification, date_naissance, photo_url, statut, date_entree, date_sortie, provenance_qualite, provenance_nom, provenance_adresse, destinataire_qualite, destinataire_nom, destinataire_adresse, cause_mort, circonstances_deces, importation_ref, nom_mere, puce_mere, date_naissance_mere, uid_eleveur, is_association';
+      const cols = 'id, nom, espece, race, sexe, identification, date_naissance, photo_url, statut, date_entree, date_sortie, provenance_qualite, provenance_nom, provenance_adresse, destinataire_qualite, destinataire_nom, destinataire_adresse, cause_mort, circonstances_deces, importation_ref, nom_mere, puce_mere, date_naissance_mere, uid_eleveur, is_association, cree_par_pro_profile_id';
       const assoCond = isAssociation ? 'is_association.eq.true' : 'is_association.is.null,is_association.eq.false';
       // r2 (animaux acquis par cession) ne filtre PAS sur is_association : ce
       // flag reflète le contexte du cédant, pas le mien — un animal reçu d'une
@@ -217,6 +218,9 @@ export function RegistreEntreeSortieComponent({ isAssociation = false }: { isAss
         // Isolation multi-profil : filtre is_association pour ne pas mélanger
         // — sauf pour les animaux résolus via un mouvement, déjà scopés à moi
         // donc pertinents quel que soit le nav d'origine.
+        // Fiche d'un client créée par un profil pro du même compte (vétérinaire,
+        // ostéo…, client sans appli) : rien à voir avec l'élevage.
+        .filter(a => a._viaProfil || (!a.cree_par_pro_profile_id && a.statut !== 'patient_clinique'))
         .filter(a => a._viaProfil || (isAssociation ? a.is_association === true : !a.is_association));
       setAnimaux(resolved);
     } catch { /* ignore */ } finally {

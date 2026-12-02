@@ -482,6 +482,9 @@ class _RegistreEntreeSortiePageState extends State<RegistreEntreeSortiePage> {
         // d'origine.
         allDocs = allDocs.where((d) {
           if (d['_via_profil'] == true) return true;
+          // Fiche d'un client créée par un profil pro du même compte
+          // (vétérinaire, ostéo…, client sans appli) : rien à voir avec l'élevage.
+          if ((d['cree_par_pro_profile_id']?.toString() ?? '').isNotEmpty || d['statut'] == 'patient_clinique') return false;
           final flag = d['is_association'];
           return widget.isAssociation
               ? flag == true
