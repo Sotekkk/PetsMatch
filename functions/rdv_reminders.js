@@ -539,3 +539,93 @@ exports.sendAgendaRappels = functions
         console.log(`sendAgendaRappels: ${envoyes} rappel(s)`);
         return null;
     });
+
+/** Date + heure de Paris (« 2026-12-04 », « 16:20 ») → instant réel (UTC). */
+function heureParis(jour, heure) {
+    const [y, m, d] = jour.split("-").map(Number);
+    const [hh, mm] = heure.split(":").map(Number);
+    const brut = Date.UTC(y, m - 1, d, hh, mm || 0);
+    const ecart = (ms) => new Date(new Date(ms).toLocaleString("en-US", {timeZone: "Europe/Paris"})).getTime() -
+        new Date(new Date(ms).toLocaleString("en-US", {timeZone: "UTC"})).getTime();
+    return new Date(brut - ecart(brut));
+}
+exports.heureParis = heureParis;
+
+/**
+ * Rappels des tâches de l'agenda à heure fixe (taches_elevage avec « heure »,
+ * dont les RDV vétérinaires saisis dans l'agenda) : la veille (24 h avant) et
+ * 1 h avant — au propriétaire de la tâche (son profil) et aux personnes à qui
+ * elle est attribuée. Indicateurs rappel_veille_envoye / rappel_1h_envoye
+ * (migration_taches_rappels.sql) : jamais deux fois. Toutes les 5 minutes.
+ */
+exports.sendTachesRappels = functions
+    .region("europe-west1")
+    .pubsub.schedule("every 5 minutes")
+    .timeZone("Europe/Paris")
+    .onRun(async () => {
+        const now = Date.now();
+        const jourParis = (ms) => new Date(ms).toLocaleDateString("en-CA", {timeZone: "Europe/Paris"});
+        let taches = [];
+        try {
+            taches = await supabaseGet("taches_elevage?heure=not.is.null&statut=neq.fait" +
+                `&date=gte.${jourParis(now)}&date=lte.${jourParis(now + 26 * 3600 * 1000)}` +
+                "&or=(rappel_veille_envoye.eq.false,rappel_1h_envoye.eq.false)" +
+                "&select=id,titre,date,heure,animal_nom,uid_eleveur,eleveur_profile_id,profile_id," +
+                "assigne_a,assigne_profile_id,assignes_a,rdv_veto_cabinet,rdv_veto_motif," +
+                "rappel_veille_envoye,rappel_1h_envoye&limit=500");
+        } catch (e) {
+            console.error("sendTachesRappels:", e.message);
+            return null;
+        }
+        let envoyes = 0;
+        for (const t of taches) {
+            const debut = heureParis(String(t.date).slice(0, 10), String(t.heure).slice(0, 5)).getTime();
+            const reste = debut - now;
+            if (reste < 0) continue;
+            let champs = null;
+            let quand = "";
+            const hm = String(t.heure).slice(0, 5).replace(":", " h ");
+            if (!t.rappel_1h_envoye && reste <= 65 * 60 * 1000) {
+                // 1 h avant (la veille n'a plus de sens : marquée aussi).
+                champs = {rappel_1h_envoye: true, rappel_veille_envoye: true};
+                quand = reste >= 35 * 60 * 1000 ? `dans 1 heure, à ${hm}` : `à ${hm}`;
+            } else if (!t.rappel_veille_envoye && reste > 65 * 60 * 1000 && reste <= 24 * 3600 * 1000) {
+                champs = {rappel_veille_envoye: true};
+                quand = jourParis(debut) === jourParis(now) ? `aujourd'hui à ${hm}` : `demain à ${hm}`;
+            }
+            if (!champs) continue;
+            const veto = !!t.rdv_veto_cabinet;
+            const titre = veto ? `RDV vétérinaire — ${t.rdv_veto_cabinet}` : (t.titre || "Tâche");
+            const corps = [veto ? (t.rdv_veto_motif || t.titre || "") : "", t.animal_nom || ""]
+                .filter(Boolean).join(" — ");
+            const texte = `${corps ? `${corps} : ` : ""}${quand}.`;
+            // Destinataires : propriétaire (son profil) + personnes attribuées.
+            const dest = new Map();
+            const ajout = (uid, pid) => {
+                if (uid) dest.set(`${uid}|${pid || ""}`, {uid, pid: pid || null});
+            };
+            ajout(t.uid_eleveur, t.eleveur_profile_id || t.profile_id);
+            ajout(t.assigne_a, t.assigne_profile_id);
+            for (const u of (t.assignes_a || [])) {
+                if (![...dest.values()].some((d) => d.uid === u)) ajout(u, null);
+            }
+            try {
+                // Marqué d'abord : jamais deux fois le même rappel.
+                await supabasePatch("taches_elevage", t.id, champs);
+                for (const d of dest.values()) {
+                    await supabaseInsert("notifications", [{
+                        uid: d.uid, type: "tache_rappel", title: titre, body: texte, read: false,
+                        data: {tache_id: t.id, date: t.date, rdv_veto: veto},
+                        ...(d.pid ? {profile_id: d.pid} : {}),
+                    }]);
+                    await sendPush(d.uid, titre, texte, {type: "tache_rappel", tache_id: String(t.id)},
+                        {profileId: d.pid});
+                    envoyes++;
+                }
+            } catch (err) {
+                console.error(`sendTachesRappels ${t.id}:`, err.message);
+            }
+        }
+        console.log(`sendTachesRappels: ${envoyes} rappel(s)`);
+        return null;
+    });
