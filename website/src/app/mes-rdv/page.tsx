@@ -1,4 +1,5 @@
 'use client';
+import { arreterRecurrence, definirRecurrence, jourIso, recurrenceActive, resumeSemaine, type RecurrenceActive, type SemaineTypeCreneau } from '@/lib/creneaux-recurrence';
 import { accorderAccesRdv, idsAnimauxDuRdv } from '@/lib/acces-rdv';
 import HospitalisesDuJour from '@/components/rdv/HospitalisesDuJour';
 import { SOUS_TYPES_INTERVENTION, CONSIGNES_PREOP_DEFAUT, libelleIntervention, consignesPreopDefaut, lierChirurgieRdv, envoyerConsignesPreop } from '@/lib/intervention';
@@ -1916,6 +1917,11 @@ function groupRanges(slotsForDate: { time: string; statut: SlotStatus }[]): Slot
 // [praticienId] : vétérinaire employé de la clinique — ses propres créneaux
 // (creneaux_pro.praticien_profile_id), miroir appli _praticienCreneaux.
 function CreneauxTab({ uid, profileId, praticienId = null }: { uid: string; profileId: string; praticienId?: string | null }) {
+  const { user: moi } = useAuth();
+  // Semaine type « sans fin » : seulement pour ses propres créneaux (pas en
+  // employé d'une clinique, la semaine type appartient au titulaire).
+  const sansFinPossible = !!moi && moi.uid === uid;
+  const [recurrence, setRecurrence]         = useState<RecurrenceActive | null>(null);
   const [weekStart, setWeekStart]           = useState(() => getMonday(new Date()));
   const [selectedDayIdx, setSelectedDayIdx] = useState(0);
   const [slots, setSlots]                   = useState<Record<string, SlotStatus>>({});
@@ -1923,8 +1929,14 @@ function CreneauxTab({ uid, profileId, praticienId = null }: { uid: string; prof
   const [saving, setSaving]                 = useState(false);
   const [replicating, setReplicating]       = useState(false);
   const [showRepModal, setShowRepModal]     = useState(false);
-  const [repChoice, setRepChoice]           = useState<'4sem' | 'annee' | 'perso'>('4sem');
+  const [repChoice, setRepChoice]           = useState<'4sem' | 'annee' | 'perso' | 'sans_fin'>('4sem');
   const [repEndDate, setRepEndDate]         = useState('');
+  useEffect(() => {
+    if (!sansFinPossible) return;
+    let annule = false;
+    recurrenceActive(uid, profileId || null, praticienId).then(r => { if (!annule) setRecurrence(r); });
+    return () => { annule = true; };
+  }, [sansFinPossible, uid, profileId, praticienId]);
   // Add-range modal
   const [showAddModal, setShowAddModal]     = useState(false);
   const [addMode, setAddMode]               = useState<SlotStatus>('disponible');
@@ -2015,9 +2027,27 @@ function CreneauxTab({ uid, profileId, praticienId = null }: { uid: string; prof
   async function handleReplicate() {
     const weekSlots = Object.entries(slots).filter(([, v]) => v === 'disponible');
     if (!weekSlots.length) return;
+    // Sans fin : la semaine affichée devient la semaine type (12 mois, prolongée chaque nuit).
+    if (repChoice === 'sans_fin') {
+      setReplicating(true); setShowRepModal(false);
+      try {
+        const semaine: SemaineTypeCreneau[] = weekSlots.map(([key]) => {
+          const i = key.lastIndexOf('_');
+          const hhmm = key.slice(i + 1);
+          return { jour: jourIso(key.slice(0, i)), heure_debut: hhmm, heure_fin: minsToTime(timeToMins(hhmm) + 15) };
+        });
+        const r = await definirRecurrence({ proProfileId: profileId || null, praticien: praticienId, salle: null, semaine, depuis: toDateStr(new Date()) });
+        setRecurrence(await recurrenceActive(uid, profileId || null, praticienId));
+        alert(`Semaine type enregistrée : ${r.crees} créneau(x) créé(s) sur les 12 prochains mois. Ils seront prolongés automatiquement.`);
+        loadSlots();
+      } catch (e) { alert((e as Error).message); }
+      setReplicating(false);
+      return;
+    }
     let endDate: Date;
     if (repChoice === 'annee') {
-      endDate = new Date(weekStart.getFullYear(), 11, 31);
+      // 12 mois à partir de la semaine affichée (plus « jusqu'au 31 décembre »).
+      endDate = new Date(weekStart); endDate.setDate(endDate.getDate() + 365);
     } else if (repChoice === 'perso' && repEndDate) {
       endDate = new Date(repEndDate);
     } else {
@@ -2102,6 +2132,27 @@ function CreneauxTab({ uid, profileId, praticienId = null }: { uid: string; prof
           🔁
         </button>
       </div>
+      {recurrence && (
+        <div className="rounded-xl border px-3 py-2.5 text-sm flex flex-wrap items-center gap-2"
+          style={{ borderColor: `${TEAL}55`, background: `${TEAL}0D`, fontFamily: 'Galey, sans-serif' }}>
+          <span className="flex-1 min-w-[200px] text-gray-700">
+            <b style={{ color: TEAL }}>Semaine type active</b> depuis le {new Date(`${recurrence.depuis}T12:00:00`).toLocaleDateString('fr-FR')} — renouvelée automatiquement sur 12 mois.
+            <span className="block text-xs text-gray-500">{resumeSemaine(recurrence.semaine)}</span>
+          </span>
+          <button onClick={() => { setRepChoice('sans_fin'); setShowRepModal(true); }}
+            className="text-xs font-semibold px-3 py-1.5 rounded-lg border" style={{ borderColor: TEAL, color: TEAL }}>Modifier</button>
+          <button onClick={async () => {
+            if (!confirm('Arrêter la semaine type ? Les créneaux ne seront plus prolongés.')) return;
+            const suppr = confirm('Supprimer aussi les créneaux libres à venir de cette semaine type ? (OK = supprimer, Annuler = les garder)');
+            try {
+              const n = await arreterRecurrence(recurrence.id, suppr);
+              setRecurrence(null);
+              if (suppr) alert(`${n} créneau(x) libre(s) supprimé(s).`);
+              loadSlots();
+            } catch (e) { alert((e as Error).message); }
+          }} className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600">Arrêter</button>
+        </div>
+      )}
 
       {/* Plages du jour */}
       {loadingSlots ? (
@@ -2215,7 +2266,8 @@ function CreneauxTab({ uid, profileId, praticienId = null }: { uid: string; prof
             <h3 className="font-bold text-base mb-1" style={{ fontFamily: 'Galey, sans-serif' }}>Répliquer les créneaux</h3>
             <p className="text-sm text-gray-500 mb-4">{dispCount} créneau(x) disponibles à répliquer.</p>
             <div className="flex flex-col gap-2.5 mb-5">
-              {([['4sem', '4 semaines suivantes'], ['annee', "Jusqu'à la fin de l'année"], ['perso', 'Date personnalisée…']] as const).map(([v, l]) => (
+              {([['4sem', '4 semaines suivantes'], ['annee', '12 mois'], ['perso', 'Date personnalisée…'],
+                ...(sansFinPossible ? [['sans_fin', 'Sans fin (renouvelé automatiquement)']] : [])] as [typeof repChoice, string][]).map(([v, l]) => (
                 <label key={v} className="flex items-center gap-2 cursor-pointer text-sm font-medium" style={{ fontFamily: 'Galey, sans-serif' }}>
                   <input type="radio" name="rep" checked={repChoice === v} onChange={() => setRepChoice(v)} style={{ accentColor: TEAL }} />
                   {l}
@@ -2224,6 +2276,12 @@ function CreneauxTab({ uid, profileId, praticienId = null }: { uid: string; prof
               {repChoice === 'perso' && (
                 <input type="date" value={repEndDate} onChange={e => setRepEndDate(e.target.value)}
                   className="mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm w-full focus:outline-none" />
+              )}
+              {repChoice === 'sans_fin' && (
+                <p className="text-xs text-gray-500" style={{ fontFamily: 'Galey, sans-serif' }}>
+                  Cette semaine devient votre semaine type : créneaux créés sur 12 mois, puis prolongés chaque nuit. Les créneaux que vous supprimez (congés) ne reviennent pas.
+                  {recurrence ? ' Elle remplace la semaine type actuelle (créneaux libres à venir remplacés, réservations gardées).' : ''}
+                </p>
               )}
             </div>
             <div className="flex gap-2">

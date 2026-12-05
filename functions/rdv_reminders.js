@@ -629,3 +629,48 @@ exports.sendTachesRappels = functions
         console.log(`sendTachesRappels: ${envoyes} rappel(s)`);
         return null;
     });
+
+/** Appel d'une fonction SQL (RPC) Supabase avec la clé service. */
+function supabaseRpc(fn, params) {
+    return new Promise((resolve, reject) => {
+        const body = JSON.stringify(params || {});
+        const req = https.request({
+            hostname: new URL(SUPABASE_URL).hostname,
+            path: `/rest/v1/rpc/${fn}`,
+            method: "POST",
+            headers: {"Content-Type": "application/json", "Content-Length": Buffer.byteLength(body),
+                ...SUPABASE_AUTH_HEADERS},
+        }, (res) => {
+            let data = "";
+            res.on("data", (d) => data += d);
+            res.on("end", () => {
+                if (res.statusCode >= 200 && res.statusCode < 300) resolve(data ? JSON.parse(data) : null);
+                else reject(new Error(`rpc ${fn}: ${res.statusCode} ${data.slice(0, 200)}`));
+            });
+        });
+        req.on("error", reject);
+        req.write(body);
+        req.end();
+    });
+}
+
+/**
+ * Créneaux des pros « sans fin » : chaque nuit, toutes les semaines types
+ * actives sont prolongées pour garder 12 mois de créneaux d'avance
+ * (pm_creneaux_recurrences_etendre_tout, migration_creneaux_recurrence.sql).
+ * Seules les dates au-delà de ce qui a déjà été généré sont ajoutées : un
+ * créneau supprimé (congés) n'est jamais recréé.
+ */
+exports.etendreCreneauxRecurrents = functions
+    .region("europe-west1")
+    .pubsub.schedule("30 3 * * *")
+    .timeZone("Europe/Paris")
+    .onRun(async () => {
+        try {
+            const n = await supabaseRpc("pm_creneaux_recurrences_etendre_tout", {});
+            console.log(`etendreCreneauxRecurrents: ${n} créneau(x) ajouté(s)`);
+        } catch (e) {
+            console.error("etendreCreneauxRecurrents:", e.message);
+        }
+        return null;
+    });

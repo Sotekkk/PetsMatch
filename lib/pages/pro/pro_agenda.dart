@@ -1,4 +1,6 @@
 import 'package:PetsMatch/widgets/pro/chirurgie_cr_page.dart' show ouvrirCrChirurgie;
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:PetsMatch/utils/creneaux_recurrence.dart';
 import 'package:PetsMatch/utils/intervention.dart';
 import 'package:PetsMatch/utils/historique_rdv.dart';
 import 'package:PetsMatch/utils/prochain_rdv.dart';
@@ -249,6 +251,50 @@ class _ProAgendaPageState extends State<ProAgendaPage>
     } catch (_) {}
   }
   String? get _praticienCreneauxOuNull => _praticienCreneaux.isEmpty ? null : _praticienCreneaux;
+
+  /// Semaine type « sans fin » de l'agenda affiché (renouvelée chaque nuit).
+  /// Seulement pour ses propres créneaux (pas en employé d'une clinique).
+  Map<String, dynamic>? _recurrence;
+  bool get _sansFinPossible =>
+      AgendaContexte.uid != null && AgendaContexte.uid == FirebaseAuth.instance.currentUser?.uid;
+  Future<void> _chargerRecurrence() async {
+    if (!_sansFinPossible) return;
+    final r = await recurrenceActive(AgendaContexte.uid!, _resolveProProfileId(), _praticienCreneauxOuNull);
+    if (mounted) setState(() => _recurrence = r);
+  }
+
+  Future<void> _arreterRecurrence() async {
+    final rec = _recurrence;
+    if (rec == null) return;
+    final choix = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Arrêter la semaine type ?', style: TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700, fontSize: 15)),
+        content: const Text('Les créneaux ne seront plus prolongés. Que faire des créneaux libres à venir ?',
+            style: TextStyle(fontFamily: 'Galey', fontSize: 13)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler', style: TextStyle(color: Colors.grey))),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'garder'), child: const Text('Les garder')),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'supprimer'),
+              child: const Text('Les supprimer', style: TextStyle(color: Color(0xFFB3261E)))),
+        ],
+      ),
+    );
+    if (choix == null || !mounted) return;
+    try {
+      final n = await arreterRecurrence(rec['id'].toString(), choix == 'supprimer');
+      if (!mounted) return;
+      setState(() => _recurrence = null);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(choix == 'supprimer' ? 'Semaine type arrêtée, $n créneau(x) libre(s) supprimé(s).' : 'Semaine type arrêtée.',
+            style: const TextStyle(fontFamily: 'Galey')),
+        behavior: SnackBarBehavior.floating,
+      ));
+      _loadCreneaux();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
 
   List<Map<String, dynamic>> get _rdvsFiltres {
     final f = _filtrePraticien;
@@ -4717,6 +4763,7 @@ class _ProAgendaPageState extends State<ProAgendaPage>
   }
 
   Future<void> _loadCreneaux() async {
+    _chargerRecurrence();
     final uid = AgendaContexte.uid;
     if (uid == null) return;
     final pid = _resolveProProfileId();
@@ -5299,8 +5346,9 @@ class _ProAgendaPageState extends State<ProAgendaPage>
             const SizedBox(height: 12),
             for (final opt in [
               ('4semaines',  '4 semaines suivantes'),
-              ('annee',      "Jusqu'à la fin de l'année"),
+              ('annee',      '12 mois'),
               ('perso',      'Date personnalisée…'),
+              if (_sansFinPossible) ('sans_fin', 'Sans fin (renouvelé automatiquement)'),
             ])
               RadioListTile<String>(
                 dense: true,
@@ -5310,6 +5358,11 @@ class _ProAgendaPageState extends State<ProAgendaPage>
                 title: Text(opt.$2, style: const TextStyle(fontFamily: 'Galey', fontSize: 14)),
                 onChanged: (v) => setS(() => _choice = v!),
               ),
+            if (_choice == 'sans_fin')
+              Text("Cette semaine devient votre semaine type : créneaux créés sur 12 mois, puis prolongés chaque nuit. "
+                  "Les créneaux que vous supprimez (congés) ne reviennent pas."
+                  "${_recurrence != null ? ' Elle remplace la semaine type actuelle (créneaux libres à venir remplacés, réservations gardées).' : ''}",
+                  style: const TextStyle(fontFamily: 'Galey', fontSize: 12, color: Colors.grey)),
           ]),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false),
@@ -5323,10 +5376,47 @@ class _ProAgendaPageState extends State<ProAgendaPage>
     );
     if (confirmed != true || !mounted) return;
 
+    // Sans fin : la semaine affichée devient la semaine type (12 mois,
+    // prolongée chaque nuit par le serveur).
+    if (_choice == 'sans_fin') {
+      try {
+        final semaine = <Map<String, dynamic>>[];
+        for (final entry in weekSlots) {
+          final i = entry.key.lastIndexOf('_');
+          if (i < 0) continue;
+          final hhmm = entry.key.substring(i + 1);
+          final tp = hhmm.split(':');
+          final fin = (int.parse(tp[0]) * 60 + int.parse(tp[1])) + 15;
+          semaine.add({
+            'jour': jourIso(entry.key.substring(0, i)), 'heure_debut': hhmm,
+            'heure_fin': '${(fin ~/ 60).toString().padLeft(2, '0')}:${(fin % 60).toString().padLeft(2, '0')}',
+            'type_prestation': _slotTypes[entry.key], 'domicile_ok': _slotDomicile.contains(entry.key),
+            'type_garde': _slotTypeGarde[entry.key], 'capacite': _slotCapacite[entry.key] ?? 1,
+            'prestation_id': _slotPrestationIds[entry.key],
+          });
+        }
+        final now = DateTime.now();
+        final n = await definirRecurrence(proProfileId: pid, praticien: _praticienCreneauxOuNull,
+            salle: _estClinique ? _salleCreneauxOuNull : null, semaine: semaine,
+            depuis: '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}');
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Semaine type enregistrée : $n créneau(x) créé(s) sur 12 mois, prolongés automatiquement.',
+              style: const TextStyle(fontFamily: 'Galey')),
+          backgroundColor: const Color(0xFF6E9E57), behavior: SnackBarBehavior.floating,
+        ));
+        _loadCreneaux();
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+      }
+      return;
+    }
+
     // Résoudre la date de fin
     DateTime endDate;
     if (_choice == 'annee') {
-      endDate = DateTime(_weekStart.year, 12, 31);
+      // 12 mois à partir de la semaine affichée (plus « jusqu'au 31 décembre »).
+      endDate = _weekStart.add(const Duration(days: 365));
     } else if (_choice == 'perso') {
       final picked = await showDatePicker(
         context: context,
@@ -5659,6 +5749,24 @@ class _ProAgendaPageState extends State<ProAgendaPage>
               activeThumbColor: _teal,
               onChanged: _setGardeChevauchement,
             ),
+          ]),
+        ),
+      if (_recurrence != null)
+        Container(
+          margin: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+          padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+          decoration: BoxDecoration(color: _teal.withValues(alpha: 0.06), borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: _teal.withValues(alpha: 0.35))),
+          child: Row(children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Semaine type active — renouvelée automatiquement sur 12 mois',
+                  style: TextStyle(fontFamily: 'Galey', fontSize: 12.5, fontWeight: FontWeight.w700, color: _teal)),
+              Text(resumeSemaine((_recurrence!['semaine'] as List?) ?? const []),
+                  style: TextStyle(fontFamily: 'Galey', fontSize: 11.5, color: Colors.grey.shade600)),
+            ])),
+            TextButton(onPressed: _replicateWeek, child: const Text('Modifier', style: TextStyle(fontFamily: 'Galey', fontSize: 12.5))),
+            TextButton(onPressed: _arreterRecurrence,
+                child: Text('Arrêter', style: TextStyle(fontFamily: 'Galey', fontSize: 12.5, color: Colors.grey.shade700))),
           ]),
         ),
       Padding(

@@ -50,6 +50,7 @@ exports.sendRdvReminders = rdvRemindersFunctions.sendRdvReminders;
 exports.sendCoursCollectifReminders = rdvRemindersFunctions.sendCoursCollectifReminders;
 exports.sendAgendaRappels = rdvRemindersFunctions.sendAgendaRappels;
 exports.sendTachesRappels = rdvRemindersFunctions.sendTachesRappels;
+exports.etendreCreneauxRecurrents = rdvRemindersFunctions.etendreCreneauxRecurrents;
 exports.sendStockageReleve = require("./stockage").sendStockageReleve;
 exports.notifyProNewRdv = agendaFunctions.notifyProNewRdv;
 exports.sendMiseBasReminders = agendaFunctions.sendMiseBasReminders;
