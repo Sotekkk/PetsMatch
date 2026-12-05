@@ -5,6 +5,7 @@
 // tableaux de bord (widgets/dashboard/dashboard_kit.dart).
 // Miroir site : website/src/components/dashboard/PensionDashboard.tsx.
 
+import 'package:PetsMatch/pages/pro/pro_agenda.dart' show ProAgendaPage;
 import 'package:PetsMatch/pages/pro/pension_taches_jour_page.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -47,6 +48,10 @@ class _PensionDashboardState extends State<PensionDashboard> {
   List<Map<String, dynamic>> _incidents = [];
   // Demandes de séjour des clients (à accepter / refuser).
   List<Map<String, dynamic>> _demandes = [];
+  /// Visites de la pension (rdv « Visite de la pension ») : à confirmer et à venir.
+  List<Map<String, dynamic>> _visites = [];
+  /// Onglet des demandes : 'sejours' | 'essais' | 'visites' (null = premier non vide).
+  String? _ongletDemandes;
   final Map<String, Map<String, dynamic>> _animaux = {};
 
   @override
@@ -91,6 +96,36 @@ class _PensionDashboardState extends State<PensionDashboard> {
     ]);
     _sejours = r[0].where(sejourDuProfil).toList();
     _demandes = r[1];
+    // Visites de la pension : à confirmer, et confirmées à venir.
+    try {
+      var vq = _supa.from('rdv').select('id, date_heure, statut, client_profile_id, client_nom_manuel, animal_id, animal_nom_manuel, premiere_visite')
+          .eq('pro_uid', uid).ilike('motif', 'Visite de la pension%').inFilter('statut', ['demande', 'confirme'])
+          .gte('date_heure', now.subtract(const Duration(hours: 1)).toUtc().toIso8601String());
+      if (pid.isNotEmpty) vq = vq.eq('pro_profile_id', pid);
+      final vs = _liste(await vq.order('date_heure').limit(30));
+      final pids = {for (final v in vs) if ((v['client_profile_id']?.toString() ?? '').isNotEmpty) v['client_profile_id'].toString()}.toList();
+      final aids = {for (final v in vs) if ((v['animal_id']?.toString() ?? '').isNotEmpty) v['animal_id'].toString()}.toList();
+      final noms = <String, String>{}, animaux = <String, String>{};
+      if (pids.isNotEmpty) {
+        for (final p in _liste(await _supa.from('user_profiles_complet').select('id, firstname, lastname, nom').inFilter('id', pids))) {
+          final n = '${p['firstname'] ?? ''} ${p['lastname'] ?? ''}'.trim();
+          noms[p['id'].toString()] = n.isNotEmpty ? n : (p['nom']?.toString() ?? 'Client');
+        }
+      }
+      if (aids.isNotEmpty) {
+        for (final a in _liste(await _supa.from('animaux').select('id, nom').inFilter('id', aids))) {
+          animaux[a['id'].toString()] = a['nom']?.toString() ?? '';
+        }
+      }
+      _visites = [
+        for (final v in vs)
+          {...v,
+            '_client': noms[v['client_profile_id']?.toString()] ?? v['client_nom_manuel']?.toString() ?? 'Client',
+            '_animal': animaux[v['animal_id']?.toString()] ?? v['animal_nom_manuel']?.toString()},
+      ];
+    } catch (_) {
+      _visites = [];
+    }
     _logements = r[2];
     _taches = r[3];
     _incidents = r[4];
@@ -233,17 +268,67 @@ class _PensionDashboardState extends State<PensionDashboard> {
   }
 
   Widget _demandesSection() {
-    if (_demandes.isEmpty) return const SizedBox.shrink();
+    if (_demandes.isEmpty && _visites.isEmpty) return const SizedBox.shrink();
+    // Séjours, essais (séjour avec une date d'essai) et visites de la pension.
+    final essais = _groupesDemandes.where((g) => g.any((x) => x['essai_date'] != null)).toList();
+    final sejours = _groupesDemandes.where((g) => !g.any((x) => x['essai_date'] != null)).toList();
+    final onglets = [('sejours', 'Séjours', sejours.length), ('essais', 'Essais', essais.length), ('visites', 'Visites', _visites.length)];
+    final actif = _ongletDemandes ?? onglets.firstWhere((o) => o.$3 > 0, orElse: () => onglets.first).$1;
+    final groupes = actif == 'essais' ? essais : sejours;
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: DashCarte(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        DashTitre('Demandes de séjour', icone: Icons.mark_email_unread_outlined, compteur: _demandes.length),
+        DashTitre('Demandes', icone: Icons.mark_email_unread_outlined, compteur: _demandes.length + _visites.length),
+        Wrap(spacing: 6, children: [
+          for (final o in onglets)
+            ChoiceChip(
+              label: Text('${o.$2}${o.$3 > 0 ? ' (${o.$3})' : ''}', style: TextStyle(fontFamily: 'Galey', fontSize: 12.5,
+                  color: actif == o.$1 ? Colors.white : _ink, fontWeight: FontWeight.w600)),
+              selected: actif == o.$1, selectedColor: _teal, showCheckmark: false,
+              onSelected: (_) => setState(() => _ongletDemandes = o.$1),
+            ),
+        ]),
+        if (actif == 'visites') ...[
+          Align(alignment: Alignment.centerLeft, child: TextButton(
+            onPressed: () => _go(const ProAgendaPage(initialTabIndex: 0)),
+            style: TextButton.styleFrom(foregroundColor: _teal, padding: EdgeInsets.zero),
+            child: const Text('Répondre dans Mes RDV', style: TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w600)),
+          )),
+          if (_visites.isEmpty)
+            const Padding(padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text('Aucune visite demandée ni prévue.', style: TextStyle(fontFamily: 'Galey', fontSize: 13, color: _muted))),
+          for (final v in _visites)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(children: [
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${v['_client']}${(v['_animal']?.toString() ?? '').isNotEmpty ? ' · ${v['_animal']}' : ''}'
+                      '${v['premiere_visite'] == true ? ' · première visite' : ''}',
+                      style: const TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700, fontSize: 14)),
+                  Text(DateFormat("EEE d MMM 'à' HH'h'mm", 'fr_FR').format(DateTime.parse(v['date_heure'].toString()).toLocal()),
+                      style: const TextStyle(fontFamily: 'Galey', fontSize: 13, color: _muted)),
+                ])),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(20),
+                      color: v['statut'] == 'demande' ? const Color(0xFFFEF3C7) : const Color(0xFFE7F2EC)),
+                  child: Text(v['statut'] == 'demande' ? 'À confirmer' : 'Confirmée',
+                      style: TextStyle(fontFamily: 'Galey', fontSize: 11.5, fontWeight: FontWeight.w600,
+                          color: v['statut'] == 'demande' ? const Color(0xFFB45309) : _vert)),
+                ),
+              ]),
+            ),
+        ] else ...[
         Align(alignment: Alignment.centerLeft, child: TextButton(
           onPressed: () => _go(const PensionDemandesPage()),
           style: TextButton.styleFrom(foregroundColor: _teal, padding: EdgeInsets.zero),
           child: const Text('Gérer toutes les demandes (arrhes, essais)', style: TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w600)),
         )),
-        for (final g in _groupesDemandes)
+        if (groupes.isEmpty)
+          Padding(padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(actif == 'essais' ? 'Aucune demande avec essai.' : 'Aucune demande de séjour.',
+                  style: const TextStyle(fontFamily: 'Galey', fontSize: 13, color: _muted))),
+        for (final g in groupes)
           Builder(builder: (_) {
           final d = g.first;
           return Padding(
@@ -276,6 +361,7 @@ class _PensionDashboardState extends State<PensionDashboard> {
             ]),
           );
           }),
+        ],
       ])),
     );
   }

@@ -30,6 +30,8 @@ interface Demande { id: string; client_uid?: string | null; client_profile_id?: 
 interface Logement { id: string; nom: string; capacite: number | null }
 interface Tache { id: string; titre: string | null; date: string; animal_id: string | null; animal_nom: string | null }
 interface Animal { id: string; nom: string | null; photo_url: string | null }
+/** Visite de la pension demandée par un client (rdv, motif « Visite de la pension »). */
+interface Visite { id: string; date_heure: string; statut: string; client: string; animal: string | null; premiere: boolean | null }
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const jm = (s?: string | null) => s ? new Date(s).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) : '';
@@ -49,6 +51,9 @@ export default function PensionDashboard({ nom, avatar }: { nom: string; avatar:
   const [now, setNow] = useState(() => new Date());
   // Demandes de séjour des clients (à accepter / refuser).
   const [demandes, setDemandes] = useState<Demande[]>([]);
+  // Demandes : séjours, essais (séjour avec date d'essai) et visites de la pension.
+  const [visites, setVisites] = useState<Visite[]>([]);
+  const [ongletDemandes, setOngletDemandes] = useState<'sejours' | 'essais' | 'visites' | null>(null);
   const [decision, setDecision] = useState('');
   // Acceptation : logement attribué à chaque animal (AccepterSejourModal).
   const [aAccepter, setAAccepter] = useState<Demande[] | null>(null);
@@ -67,6 +72,29 @@ export default function PensionDashboard({ nom, avatar }: { nom: string; avatar:
     if (pid) dq = dq.eq('pro_profile_id', pid);
     const dRes = await dq.order('date_arrivee');
     setDemandes(dRes.error ? [] : (dRes.data ?? []) as Demande[]);
+    // Visites de la pension : à confirmer, et confirmées à venir.
+    try {
+      let vq = supabase.from('rdv').select('id, date_heure, statut, client_uid, client_profile_id, client_nom_manuel, animal_id, animal_nom_manuel, premiere_visite')
+        .eq('pro_uid', uid).ilike('motif', 'Visite de la pension%').in('statut', ['demande', 'confirme'])
+        .gte('date_heure', new Date(Date.now() - 3600_000).toISOString());
+      if (pid) vq = vq.eq('pro_profile_id', pid);
+      const { data: vs } = await vq.order('date_heure').limit(30);
+      const lignes = (vs ?? []) as { id: string; date_heure: string; statut: string; client_profile_id: string | null; client_nom_manuel: string | null; animal_id: string | null; animal_nom_manuel: string | null; premiere_visite?: boolean | null }[];
+      const pids = [...new Set(lignes.map(v => v.client_profile_id).filter((x): x is string => !!x))];
+      const aids = [...new Set(lignes.map(v => v.animal_id).filter((x): x is string => !!x))];
+      const [{ data: ps }, { data: as }] = await Promise.all([
+        pids.length ? supabase.from('user_profiles_complet').select('id, firstname, lastname, nom').in('id', pids) : Promise.resolve({ data: [] }),
+        aids.length ? supabase.from('animaux').select('id, nom').in('id', aids) : Promise.resolve({ data: [] }),
+      ]);
+      const nomP = new Map(((ps ?? []) as { id: string; firstname?: string | null; lastname?: string | null; nom?: string | null }[])
+        .map(p => [p.id, `${p.firstname ?? ''} ${p.lastname ?? ''}`.trim() || p.nom || 'Client']));
+      const nomA = new Map(((as ?? []) as { id: string; nom: string | null }[]).map(a => [a.id, a.nom]));
+      setVisites(lignes.map(v => ({
+        id: v.id, date_heure: v.date_heure, statut: v.statut,
+        client: (v.client_profile_id && nomP.get(v.client_profile_id)) || v.client_nom_manuel || 'Client',
+        animal: (v.animal_id && nomA.get(v.animal_id)) || v.animal_nom_manuel || null, premiere: v.premiere_visite ?? null,
+      })));
+    } catch { setVisites([]); }
     const [sRes, lRes, tRes, iRes] = await Promise.all([
       supabase.from('pension_entrees').select('*').eq('pro_uid', uid).eq('statut', 'en_pension')
         .lte('date_entree', iso(new Date(jour.getTime() + 30 * 86400000))).order('date_entree'),
@@ -168,11 +196,31 @@ export default function PensionDashboard({ nom, avatar }: { nom: string; avatar:
               <p className="text-xs text-gray-500 -mt-2">{presents.length} animal{presents.length > 1 ? 'aux' : ''} pour une capacité de {capacite} place{capacite > 1 ? 's' : ''}</p>
             )}
 
-            {demandes.length > 0 && (
-              <Section titre="Demandes de séjour" icone={<Icone nom="calendrier" taille={18} />} compteur={demandes.length}>
-                <Link href="/pension/sejours" className="block text-xs font-semibold text-[#0C5C6C] mb-1">Gérer toutes les demandes (arrhes, essais) →</Link>
+            {(demandes.length > 0 || visites.length > 0) && (() => {
+              // Séjours, essais (séjour avec une date d'essai) et visites de la pension.
+              const groupesEssais = groupes.filter(g => g.some(x => !!x.essai_date));
+              const groupesSejours = groupes.filter(g => !g.some(x => !!x.essai_date));
+              const onglets = [
+                ['sejours', 'Séjours', groupesSejours.length], ['essais', 'Essais', groupesEssais.length], ['visites', 'Visites', visites.length],
+              ] as const;
+              const actif = ongletDemandes ?? (onglets.find(o => o[2] > 0)?.[0] ?? 'sejours');
+              return (
+              <Section titre="Demandes" icone={<Icone nom="calendrier" taille={18} />} compteur={demandes.length + visites.length}>
+                <div className="flex gap-1.5 mb-2 flex-wrap">
+                  {onglets.map(([k, l, n]) => (
+                    <button key={k} onClick={() => setOngletDemandes(k)}
+                      className={`text-xs font-semibold px-3 py-1.5 rounded-full border ${actif === k ? 'text-white' : 'text-gray-600 border-gray-200'}`}
+                      style={actif === k ? { background: '#0C5C6C', borderColor: '#0C5C6C' } : undefined}>
+                      {l}{n ? ` (${n})` : ''}
+                    </button>
+                  ))}
+                </div>
+                {actif !== 'visites' && (
+                  <Link href="/pension/sejours" className="block text-xs font-semibold text-[#0C5C6C] mb-1">Gérer toutes les demandes (arrhes, essais) →</Link>
+                )}
+                {actif === 'sejours' && (groupesSejours.length === 0 ? <p className="text-sm text-gray-400 py-2">Aucune demande de séjour.</p> : (
                 <div className="divide-y divide-gray-100">
-                  {groupes.map(g => {
+                  {groupesSejours.map(g => {
                     const d = g[0];
                     return (
                     <div key={d.id} className="py-2.5 flex flex-wrap items-center gap-2">
@@ -195,9 +243,58 @@ export default function PensionDashboard({ nom, avatar }: { nom: string; avatar:
                     </div>
                     );
                   })}
-                </div>
+                </div>))}
+                {actif === 'essais' && (groupesEssais.length === 0 ? <p className="text-sm text-gray-400 py-2">Aucune demande avec essai.</p> : (
+                <div className="divide-y divide-gray-100">
+                  {groupesEssais.map(g => {
+                    const d = g[0];
+                    return (
+                    <div key={d.id} className="py-2.5 flex flex-wrap items-center gap-2">
+                      <div className="flex-1 min-w-[180px]">
+                        {g.map(x => (
+                          <p key={x.id} className="text-sm font-bold text-[#1E2025]">
+                            <Link href={`/pension/fiche/${x.animal_id}`} className="hover:underline">{x.animal_nom ?? 'Animal'}</Link>
+                            {x.nouveau_pensionnaire === true && <span className="font-semibold text-xs text-[#D97706]"> · nouveau pensionnaire</span>}
+                            {x.nouveau_pensionnaire === false && <span className="font-normal text-xs text-gray-500"> · déjà venu (selon le client)</span>}
+                            {x.hebergement && <span className="font-normal text-xs text-gray-500"> · {x.hebergement === 'pre' ? 'pré' : 'box'} souhaité</span>}
+                          </p>
+                        ))}
+                        <p className="text-xs text-gray-500">{g.length > 1 ? `${g.length} animaux · ` : ''}Du {jm(d.date_arrivee)}{d.heure_arrivee ? ` (${d.heure_arrivee.replace(':', 'h')})` : ''} au {jm(d.date_depart)}{d.heure_depart ? ` (${d.heure_depart.replace(':', 'h')})` : ''}{d.essai_date ? ` · essai le ${jm(d.essai_date)}` : ''}</p>
+                        {d.message && <p className="text-xs text-gray-500 italic">« {d.message} »</p>}
+                      </div>
+                      {g.length === 1 && <Link href={`/pension/fiche/${d.animal_id}`} className="text-xs font-semibold text-[#0C5C6C]">Fiche</Link>}
+                      <button disabled={decision === d.id} onClick={() => decider(g, false)} className="text-xs font-semibold text-gray-500 px-2 py-1">Refuser</button>
+                      <button disabled={decision === d.id} onClick={() => setAAccepter(g)}
+                        className="text-xs font-bold text-white rounded-full px-3 py-1.5 disabled:opacity-50" style={{ background: VERT }}>{g.length > 1 ? `Accepter les ${g.length}` : 'Accepter'}</button>
+                    </div>
+                    );
+                  })}
+                </div>))}
+                {actif === 'visites' && (
+                  <div>
+                    <Link href="/mes-rdv" className="block text-xs font-semibold text-[#0C5C6C] mb-1">Répondre dans Mes RDV →</Link>
+                    {visites.length === 0 ? <p className="text-sm text-gray-400 py-2">Aucune visite demandée ni prévue.</p> : (
+                      <div className="divide-y divide-gray-100">
+                        {visites.map(v => (
+                          <div key={v.id} className="py-2.5 flex flex-wrap items-center gap-2">
+                            <div className="flex-1 min-w-[180px]">
+                              <p className="text-sm font-bold text-[#1E2025]">{v.client}{v.animal ? <span className="font-normal text-gray-500"> · {v.animal}</span> : null}
+                                {v.premiere === true && <span className="font-semibold text-xs text-[#D97706]"> · première visite</span>}</p>
+                              <p className="text-xs text-gray-500">{new Date(v.date_heure).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
+                            </div>
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
+                              style={v.statut === 'demande' ? { background: '#FEF3C7', color: '#B45309' } : { background: '#E7F2EC', color: VERT }}>
+                              {v.statut === 'demande' ? 'À confirmer' : 'Confirmée'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </Section>
-            )}
+              );
+            })()}
 
             {alertes.length > 0 && (
               <Section titre="À traiter" icone={<Icone nom="cloche" taille={18} />} compteur={alertes.length}>
