@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:PetsMatch/utils/garde_chevauchement.dart';
 import 'package:flutter/material.dart';
 import 'package:PetsMatch/utils/moyens_paiement.dart';
 import 'package:PetsMatch/utils/garde_essai.dart';
@@ -1620,6 +1621,16 @@ class _RdvBookingPageState extends State<RdvBookingPage> {
         };
       }).toList();
 
+      // Pet-sitter : pas deux gardes / visites / promenades du même animal en même temps.
+      if (widget.isGarde) {
+        final conflit = await chevauchementGarde(widget.proProfileId, rows,
+            (id) => _animauxGarde.firstWhere((a) => a['id']?.toString() == id, orElse: () => _selectedAnimal ?? const {})['nom']?.toString() ?? 'Votre animal');
+        if (conflit != null) {
+          if (mounted) setState(() => _saving = false);
+          _snack(conflit, color: Colors.orange);
+          return;
+        }
+      }
       try {
         await Supabase.instance.client.from('rdv').insert(rows);
       } on PostgrestException catch (e) {
@@ -1764,6 +1775,16 @@ class _RdvBookingPageState extends State<RdvBookingPage> {
         };
       }).toList();
 
+      // Pet-sitter : pas deux gardes / visites / promenades du même animal en même temps.
+      if (widget.isGarde) {
+        final conflit = await chevauchementGarde(widget.proProfileId, rows,
+            (id) => _animauxGarde.firstWhere((a) => a['id']?.toString() == id, orElse: () => _selectedAnimal ?? const {})['nom']?.toString() ?? 'Votre animal');
+        if (conflit != null) {
+          if (mounted) setState(() => _saving = false);
+          _snack(conflit, color: Colors.orange);
+          return;
+        }
+      }
       await Supabase.instance.client.from('rdv').insert(rows);
 
       try {

@@ -26,7 +26,7 @@ interface Sejour extends SejourPension {
   date_entree: string; date_sortie_prevue: string | null; statut: string; pro_profile_id?: string | null;
   arrivee_reelle_le?: string | null;
 }
-interface Demande { id: string; client_uid?: string | null; client_profile_id?: string | null; animal_id: string; animal_nom: string | null; espece?: string | null; heure_arrivee?: string | null; heure_depart?: string | null; nouveau_pensionnaire?: boolean | null; hebergement?: string | null; date_arrivee: string; date_depart: string; essai_date: string | null; message: string | null }
+interface Demande { id: string; type_demande?: string | null; prolonge_demande_id?: string | null; client_uid?: string | null; client_profile_id?: string | null; animal_id: string; animal_nom: string | null; espece?: string | null; heure_arrivee?: string | null; heure_depart?: string | null; nouveau_pensionnaire?: boolean | null; hebergement?: string | null; date_arrivee: string; date_depart: string; essai_date: string | null; message: string | null }
 interface Logement { id: string; nom: string; capacite: number | null }
 interface Tache { id: string; titre: string | null; date: string; animal_id: string | null; animal_nom: string | null }
 interface Animal { id: string; nom: string | null; photo_url: string | null }
@@ -53,7 +53,9 @@ export default function PensionDashboard({ nom, avatar }: { nom: string; avatar:
   const [demandes, setDemandes] = useState<Demande[]>([]);
   // Demandes : séjours, essais (séjour avec date d'essai) et visites de la pension.
   const [visites, setVisites] = useState<Visite[]>([]);
-  const [ongletDemandes, setOngletDemandes] = useState<'sejours' | 'essais' | 'visites' | null>(null);
+  const [ongletDemandes, setOngletDemandes] = useState<'sejours' | 'essais' | 'prolongations' | 'visites' | null>(null);
+  // Demande qui chevauche un autre séjour du même animal : id → texte (acceptation bloquée).
+  const [conflits, setConflits] = useState<Record<string, string>>({});
   const [decision, setDecision] = useState('');
   // Acceptation : logement attribué à chaque animal (AccepterSejourModal).
   const [aAccepter, setAAccepter] = useState<Demande[] | null>(null);
@@ -71,7 +73,28 @@ export default function PensionDashboard({ nom, avatar }: { nom: string; avatar:
       .eq('pro_uid', uid).eq('statut', 'demande');
     if (pid) dq = dq.eq('pro_profile_id', pid);
     const dRes = await dq.order('date_arrivee');
-    setDemandes(dRes.error ? [] : (dRes.data ?? []) as Demande[]);
+    const dems = dRes.error ? [] : (dRes.data ?? []) as Demande[];
+    setDemandes(dems);
+    // Chevauchements : séjours en cours / à venir et autres demandes du même animal.
+    try {
+      const aVoir = dems.filter(d => d.type_demande !== 'prolongation');
+      const aids = [...new Set(aVoir.map(d => d.animal_id))];
+      const { data: es } = aids.length ? await supabase.from('pension_entrees').select('animal_id, animal_nom, date_entree, date_sortie_prevue, essai')
+        .eq('pro_uid', uid).eq('statut', 'en_pension').in('animal_id', aids) : { data: [] };
+      const entrees = ((es ?? []) as { animal_id: string; animal_nom: string | null; date_entree: string; date_sortie_prevue: string | null; essai?: boolean | null }[]).filter(e => e.essai !== true);
+      const cf: Record<string, string> = {};
+      for (const d of aVoir) {
+        const autres = [
+          ...entrees.filter(e => String(e.animal_id) === String(d.animal_id) && e.date_entree < d.date_depart && (!e.date_sortie_prevue || e.date_sortie_prevue > d.date_arrivee))
+            .map(e => ({ du: e.date_entree, au: e.date_sortie_prevue })),
+          ...dems.filter(x => x.id !== d.id && String(x.animal_id) === String(d.animal_id) && x.date_arrivee < d.date_depart && x.date_depart > d.date_arrivee
+            && !(x.client_uid === d.client_uid && x.date_arrivee === d.date_arrivee && x.date_depart === d.date_depart))
+            .map(x => ({ du: x.date_arrivee, au: x.date_depart })),
+        ];
+        if (autres.length) cf[d.id] = `${d.animal_nom ?? 'Cet animal'} : chevauche le séjour du ${jm(autres[0].du)}${autres[0].au ? ` au ${jm(autres[0].au)}` : ''}`;
+      }
+      setConflits(cf);
+    } catch { setConflits({}); }
     // Visites de la pension : à confirmer, et confirmées à venir.
     try {
       let vq = supabase.from('rdv').select('id, date_heure, statut, client_uid, client_profile_id, client_nom_manuel, animal_id, animal_nom_manuel, premiere_visite')
@@ -129,10 +152,10 @@ export default function PensionDashboard({ nom, avatar }: { nom: string; avatar:
     return acc;
   }, {}));
 
-  async function decider(g: Demande[], accepter: boolean, forcer = false) {
+  async function decider(g: Demande[], accepter: boolean, forcer = false, motifDefaut = '') {
     let motif: string | null = null;
     if (!accepter) {
-      motif = window.prompt('Motif pour le client (facultatif) : complet à ces dates…', '');
+      motif = window.prompt('Motif pour le client (facultatif) : complet à ces dates…', motifDefaut);
       if (motif === null) return;
     }
     setDecision(g[0].id);
@@ -198,10 +221,13 @@ export default function PensionDashboard({ nom, avatar }: { nom: string; avatar:
 
             {(demandes.length > 0 || visites.length > 0) && (() => {
               // Séjours, essais (séjour avec une date d'essai) et visites de la pension.
-              const groupesEssais = groupes.filter(g => g.some(x => !!x.essai_date));
-              const groupesSejours = groupes.filter(g => !g.some(x => !!x.essai_date));
+              const estProlong = (g: Demande[]) => g.every(x => x.type_demande === 'prolongation');
+              const groupesProlong = groupes.filter(estProlong);
+              const groupesEssais = groupes.filter(g => !estProlong(g) && g.some(x => !!x.essai_date));
+              const groupesSejours = groupes.filter(g => !estProlong(g) && !g.some(x => !!x.essai_date));
               const onglets = [
-                ['sejours', 'Séjours', groupesSejours.length], ['essais', 'Essais', groupesEssais.length], ['visites', 'Visites', visites.length],
+                ['sejours', 'Séjours', groupesSejours.length], ['essais', 'Essais', groupesEssais.length],
+                ['prolongations', 'Prolongations', groupesProlong.length], ['visites', 'Visites', visites.length],
               ] as const;
               const actif = ongletDemandes ?? (onglets.find(o => o[2] > 0)?.[0] ?? 'sejours');
               return (
@@ -235,10 +261,16 @@ export default function PensionDashboard({ nom, avatar }: { nom: string; avatar:
                         ))}
                         <p className="text-xs text-gray-500">{g.length > 1 ? `${g.length} animaux · ` : ''}Du {jm(d.date_arrivee)}{d.heure_arrivee ? ` (${d.heure_arrivee.replace(':', 'h')})` : ''} au {jm(d.date_depart)}{d.heure_depart ? ` (${d.heure_depart.replace(':', 'h')})` : ''}{d.essai_date ? ` · essai le ${jm(d.essai_date)}` : ''}</p>
                         {d.message && <p className="text-xs text-gray-500 italic">« {d.message} »</p>}
+                        {g.some(x => conflits[x.id]) && (
+                          <p className="text-xs font-semibold mt-1 rounded-lg px-2 py-1" style={{ background: '#FEF3C7', color: '#B45309' }}>
+                            {g.filter(x => conflits[x.id]).map(x => conflits[x.id]).join(' · ')} — acceptation impossible.
+                          </p>
+                        )}
                       </div>
                       {g.length === 1 && <Link href={`/pension/fiche/${d.animal_id}`} className="text-xs font-semibold text-[#0C5C6C]">Fiche</Link>}
-                      <button disabled={decision === d.id} onClick={() => decider(g, false)} className="text-xs font-semibold text-gray-500 px-2 py-1">Refuser</button>
-                      <button disabled={decision === d.id} onClick={() => setAAccepter(g)}
+                      <button disabled={decision === d.id} onClick={() => decider(g, false, false, g.some(x => conflits[x.id])
+                        ? 'Ces dates chevauchent un séjour déjà prévu : prolongez ou modifiez ce séjour depuis vos demandes.' : '')} className="text-xs font-semibold text-gray-500 px-2 py-1">Refuser</button>
+                      <button disabled={decision === d.id || g.some(x => conflits[x.id])} onClick={() => setAAccepter(g)}
                         className="text-xs font-bold text-white rounded-full px-3 py-1.5 disabled:opacity-50" style={{ background: VERT }}>{g.length > 1 ? `Accepter les ${g.length}` : 'Accepter'}</button>
                     </div>
                     );
@@ -261,15 +293,40 @@ export default function PensionDashboard({ nom, avatar }: { nom: string; avatar:
                         ))}
                         <p className="text-xs text-gray-500">{g.length > 1 ? `${g.length} animaux · ` : ''}Du {jm(d.date_arrivee)}{d.heure_arrivee ? ` (${d.heure_arrivee.replace(':', 'h')})` : ''} au {jm(d.date_depart)}{d.heure_depart ? ` (${d.heure_depart.replace(':', 'h')})` : ''}{d.essai_date ? ` · essai le ${jm(d.essai_date)}` : ''}</p>
                         {d.message && <p className="text-xs text-gray-500 italic">« {d.message} »</p>}
+                        {g.some(x => conflits[x.id]) && (
+                          <p className="text-xs font-semibold mt-1 rounded-lg px-2 py-1" style={{ background: '#FEF3C7', color: '#B45309' }}>
+                            {g.filter(x => conflits[x.id]).map(x => conflits[x.id]).join(' · ')} — acceptation impossible.
+                          </p>
+                        )}
                       </div>
                       {g.length === 1 && <Link href={`/pension/fiche/${d.animal_id}`} className="text-xs font-semibold text-[#0C5C6C]">Fiche</Link>}
-                      <button disabled={decision === d.id} onClick={() => decider(g, false)} className="text-xs font-semibold text-gray-500 px-2 py-1">Refuser</button>
-                      <button disabled={decision === d.id} onClick={() => setAAccepter(g)}
+                      <button disabled={decision === d.id} onClick={() => decider(g, false, false, g.some(x => conflits[x.id])
+                        ? 'Ces dates chevauchent un séjour déjà prévu : prolongez ou modifiez ce séjour depuis vos demandes.' : '')} className="text-xs font-semibold text-gray-500 px-2 py-1">Refuser</button>
+                      <button disabled={decision === d.id || g.some(x => conflits[x.id])} onClick={() => setAAccepter(g)}
                         className="text-xs font-bold text-white rounded-full px-3 py-1.5 disabled:opacity-50" style={{ background: VERT }}>{g.length > 1 ? `Accepter les ${g.length}` : 'Accepter'}</button>
                     </div>
                     );
                   })}
                 </div>))}
+                {actif === 'prolongations' && (groupesProlong.length === 0 ? <p className="text-sm text-gray-400 py-2">Aucune demande de prolongation.</p> : (
+                  <div className="divide-y divide-gray-100">
+                    {groupesProlong.map(g => {
+                      const d = g[0];
+                      return (
+                        <div key={d.id} className="py-2.5 flex flex-wrap items-center gap-2">
+                          <div className="flex-1 min-w-[180px]">
+                            <p className="text-sm font-bold text-[#1E2025]">{g.map(x => x.animal_nom ?? 'Animal').join(', ')}</p>
+                            <p className="text-xs text-gray-500">Prolongation : départ repoussé du {jm(d.date_arrivee)} au {jm(d.date_depart)}{d.heure_depart ? ` (${d.heure_depart.replace(':', 'h')})` : ''}</p>
+                            {d.message && <p className="text-xs text-gray-500 italic">« {d.message} »</p>}
+                          </div>
+                          <button disabled={decision === d.id} onClick={() => decider(g, false)} className="text-xs font-semibold text-gray-500 px-2 py-1">Refuser</button>
+                          <button disabled={decision === d.id} onClick={() => decider(g, true)}
+                            className="text-xs font-bold text-white rounded-full px-3 py-1.5 disabled:opacity-50" style={{ background: VERT }}>Accepter</button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
                 {actif === 'visites' && (
                   <div>
                     <Link href="/mes-rdv" className="block text-xs font-semibold text-[#0C5C6C] mb-1">Répondre dans Mes RDV →</Link>

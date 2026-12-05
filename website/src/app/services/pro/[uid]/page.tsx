@@ -1,4 +1,5 @@
 'use client';
+import { chevauchementGarde } from '@/lib/garde-chevauchement';
 import { forfaitsToilettageCatalogue, type ForfaitToilettage } from '@/lib/forfait-toilettage';
 import { uniteForfaitGarde } from '@/lib/forfait-garde';
 import { libelleMoyens, moyensPaiement } from '@/lib/moyens-paiement';
@@ -1046,6 +1047,18 @@ function ProDetailContent() {
         for (const d of detailAnimaux) parMotif.set(d.motif, [...(parMotif.get(d.motif) ?? []), d.nom]);
         return parMotif.size === 1 ? motifLabel : [...parMotif].map(([m, noms]) => `${m} (${noms.join(', ')})`).join(' + ');
       })();
+
+      // Pet-sitter : pas deux gardes / visites / promenades du même animal en même temps.
+      if (pro.cat_pro === 'garde') {
+        const idsAnimaux = [...new Set([...(selectedAnimalId ? [String(selectedAnimalId)] : []), ...animauxGarde.map(String)])];
+        const plages = isGardeJournee
+          ? gardeJourOkDays.map(({ date }) => { const d = new Date(`${date}T09:00:00`); return { debut: d, fin: new Date(d.getTime() + 480 * 60000) }; })
+          : (motifKey === 'essai' && selectedSlot ? [selectedSlot] : (selectedSlot ? occurrenceSlots() : []))
+            .map(sl => ({ debut: new Date(`${sl.date}T${sl.heureDebut}`), fin: new Date(`${sl.date}T${sl.heureFin}`) }));
+        const conflit = await chevauchementGarde(pro.profileTableId, idsAnimaux, plages,
+          id => animaux.find(a => String(a.id) === id)?.nom ?? 'Votre animal');
+        if (conflit) { alert(conflit); setSaving(false); return; }
+      }
 
       // Garde-journée : une ligne rdv par jour disponible de la plage.
       if (isGardeJournee) {

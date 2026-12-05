@@ -573,6 +573,55 @@ class _MesSejoursPensionPageState extends State<MesSejoursPensionPage> {
     if (mounted) setState(() => _enCours = null);
   }
 
+  /// Demandes du même séjour (même pension, mêmes dates, même statut) : traitées ensemble.
+  List<Map<String, dynamic>> _memeSejour(Map<String, dynamic> d) => _demandes.where((x) =>
+      x['pro_profile_id'] == d['pro_profile_id'] && x['statut'] == d['statut'] &&
+      x['date_arrivee'] == d['date_arrivee'] && x['date_depart'] == d['date_depart'] &&
+      (x['type_demande'] ?? 'sejour') == (d['type_demande'] ?? 'sejour')).toList();
+
+  /// Modifier les dates (demande en attente) ou demander une prolongation (séjour accepté).
+  Future<void> _changerDates(Map<String, dynamic> d, {required bool prolonger}) async {
+    final groupe = _memeSejour(d);
+    DateTime? parse(Object? v) => DateTime.tryParse(v?.toString() ?? '');
+    String iso(DateTime x) => '${x.year}-${x.month.toString().padLeft(2, '0')}-${x.day.toString().padLeft(2, '0')}';
+    final auj = DateTime.now();
+    DateTime? arrivee = parse(d['date_arrivee']);
+    if (!prolonger) {
+      arrivee = await showDatePicker(context: context, helpText: 'Nouvelle date d\'arrivée', locale: const Locale('fr'),
+          initialDate: (arrivee != null && arrivee.isAfter(auj)) ? arrivee : auj,
+          firstDate: DateTime(auj.year, auj.month, auj.day), lastDate: auj.add(const Duration(days: 366)));
+      if (arrivee == null || !mounted) return;
+    }
+    final departActuel = parse(d['date_depart']) ?? auj;
+    final premier = prolonger ? departActuel.add(const Duration(days: 1)) : arrivee!;
+    final depart = await showDatePicker(context: context, locale: const Locale('fr'),
+        helpText: prolonger ? 'Nouvelle date de départ' : 'Nouvelle date de départ',
+        initialDate: prolonger ? premier : (departActuel.isBefore(premier) ? premier : departActuel),
+        firstDate: premier, lastDate: premier.add(const Duration(days: 180)));
+    if (depart == null || !mounted) return;
+    setState(() => _enCours = d['id'].toString());
+    try {
+      final r = await http.post(Uri.parse('$kSiteBaseUrl/api/pension/sejour'), headers: await siteApiHeaders(),
+          body: jsonEncode(prolonger
+              ? {'action': 'prolonger', 'demandeIds': [for (final x in groupe) x['id']], 'dateDepart': iso(depart)}
+              : {'action': 'modifier', 'demandeIds': [for (final x in groupe) x['id']], 'dateArrivee': iso(arrivee!), 'dateDepart': iso(depart)}));
+      if (r.statusCode != 200) {
+        String m = 'Action impossible';
+        try { m = (jsonDecode(r.body) as Map)['error']?.toString() ?? m; } catch (_) {}
+        throw Exception(m);
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+            prolonger ? 'Demande de prolongation envoyée à la pension.' : 'Dates modifiées : la pension est prévenue.',
+            style: const TextStyle(fontFamily: 'Galey'))));
+      }
+      await _charger();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+    }
+    if (mounted) setState(() => _enCours = null);
+  }
+
   (String, Color) _statut(String s) => switch (s) {
         'acceptee' => ('Confirmé', const Color(0xFF2E7D5E)),
         'refusee' => ('Non accepté', const Color(0xFFB3261E)),
@@ -611,21 +660,38 @@ class _MesSejoursPensionPageState extends State<MesSejoursPensionPage> {
                           Text(lib, style: TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w600, fontSize: 12.5, color: coul)),
                         ]),
                         const SizedBox(height: 2),
-                        Text('Du ${jour(d['date_arrivee'])} au ${jour(d['date_depart'])}'
-                            '${d['essai_date'] != null ? ' · essai le ${jour(d['essai_date'])}' : ''}',
+                        Text(d['type_demande'] == 'prolongation'
+                            ? 'Prolongation : départ repoussé du ${jour(d['date_arrivee'])} au ${jour(d['date_depart'])}'
+                            : 'Du ${jour(d['date_arrivee'])} au ${jour(d['date_depart'])}'
+                              '${d['essai_date'] != null ? ' · essai le ${jour(d['essai_date'])}' : ''}',
                             style: TextStyle(fontFamily: 'Galey', fontSize: 13, color: Colors.grey.shade700)),
                         if (d['statut'] == 'refusee' && (d['motif_refus']?.toString() ?? '').isNotEmpty)
                           Text('Motif : ${d['motif_refus']}', style: TextStyle(fontFamily: 'Galey', fontSize: 12.5, color: Colors.grey.shade700)),
                         // Moyens de paiement de la pension (+ RIB si virement).
                         if (d['statut'] != 'refusee' && d['statut'] != 'annulee')
                           MoyensPaiementDuPro(proProfileId: d['pro_profile_id']?.toString()),
-                        if (d['statut'] == 'demande')
-                          Align(alignment: Alignment.centerLeft, child: TextButton(
-                            onPressed: _enCours == id ? null : () => _annuler(d),
-                            style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: const Color(0xFFB3261E)),
-                            child: Text(_enCours == id ? 'Annulation…' : 'Annuler la demande',
-                                style: const TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w600)),
-                          )),
+                        Wrap(spacing: 16, children: [
+                          if (d['statut'] == 'demande' && d['type_demande'] != 'prolongation')
+                            TextButton(
+                              onPressed: _enCours == id ? null : () => _changerDates(d, prolonger: false),
+                              style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: _c),
+                              child: const Text('Modifier les dates', style: TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w600)),
+                            ),
+                          if (d['statut'] == 'acceptee' && d['type_demande'] != 'prolongation'
+                              && !(DateTime.tryParse(d['date_depart']?.toString() ?? '')?.isBefore(DateTime.now().subtract(const Duration(days: 1))) ?? true))
+                            TextButton(
+                              onPressed: _enCours == id ? null : () => _changerDates(d, prolonger: true),
+                              style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: _c),
+                              child: const Text('Demander une prolongation', style: TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w600)),
+                            ),
+                          if (d['statut'] == 'demande')
+                            TextButton(
+                              onPressed: _enCours == id ? null : () => _annuler(d),
+                              style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: const Color(0xFFB3261E)),
+                              child: Text(_enCours == id ? 'Annulation…' : 'Annuler la demande',
+                                  style: const TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w600)),
+                            ),
+                        ]),
                       ]);
                     },
                   ),

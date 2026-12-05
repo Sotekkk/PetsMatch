@@ -272,6 +272,37 @@ function nuitsDuSejour(arrivee: string, depart: string) {
   return out.length ? out : [arrivee];
 }
 
+/** Chevauchement : un animal a déjà, dans cette pension, une demande en
+ *  attente, un séjour accepté ou un séjour en cours sur ces dates (le jour du
+ *  départ de l'un peut être l'arrivée de l'autre). `sauf` : demandes ignorées
+ *  (celle qu'on remplace, celle qu'on prolonge). Essais exclus. */
+async function chevauchements(proUid: string, proProfileId: string | null, animalIds: string[], arrivee: string, depart: string, sauf: string[] = []) {
+  if (!animalIds.length) return [] as { animalId: string; nom: string; du: string; au: string }[];
+  let qd = admin.from('pension_demandes').select('id, animal_id, animal_nom, date_arrivee, date_depart, entree_id, statut')
+    .in('animal_id', animalIds).in('statut', ['demande', 'acceptee']).lt('date_arrivee', depart).gt('date_depart', arrivee);
+  qd = proProfileId ? qd.eq('pro_profile_id', proProfileId) : qd.eq('pro_uid', proUid);
+  const { data: ds } = await qd;
+  const demandes = ((ds ?? []) as Record<string, string | null>[]).filter(d => !sauf.includes(String(d.id)));
+  // Entrées liées aux demandes ignorées (séjour qu'on prolonge) : ignorées aussi.
+  const { data: ign } = sauf.length ? await admin.from('pension_demandes').select('entree_id').in('id', sauf) : { data: [] };
+  const entreesIgnorees = new Set(((ign ?? []) as { entree_id: string | null }[]).map(x => String(x.entree_id ?? '')).filter(Boolean));
+  const { data: es } = await admin.from('pension_entrees').select('id, animal_id, animal_nom, date_entree, date_sortie_prevue, essai')
+    .eq('pro_uid', proUid).eq('statut', 'en_pension').in('animal_id', animalIds).lt('date_entree', depart);
+  const entrees = ((es ?? []) as Record<string, unknown>[]).filter(e => e.essai !== true && !entreesIgnorees.has(String(e.id))
+    && (!e.date_sortie_prevue || String(e.date_sortie_prevue) > arrivee));
+  const out = new Map<string, { animalId: string; nom: string; du: string; au: string }>();
+  for (const d of demandes) out.set(`${d.animal_id}|${d.date_arrivee}`, { animalId: String(d.animal_id), nom: d.animal_nom ?? 'Animal', du: String(d.date_arrivee), au: String(d.date_depart) });
+  for (const e of entrees) out.set(`${e.animal_id}|${e.date_entree}`, { animalId: String(e.animal_id), nom: String(e.animal_nom ?? 'Animal'), du: String(e.date_entree), au: String(e.date_sortie_prevue ?? '') });
+  return [...out.values()];
+}
+
+/** « Venicia et Wolfy ont déjà un séjour du 7 décembre au 24 décembre. » */
+function texteChevauchement(c: { nom: string; du: string; au: string }[]) {
+  const noms = [...new Set(c.map(x => x.nom))];
+  const p = c[0];
+  return `${liste(noms)} ${noms.length > 1 ? 'ont' : 'a'} déjà un séjour du ${fr(p.du)}${p.au ? ` au ${fr(p.au)}` : ''} dans cette pension.`;
+}
+
 async function estGestionnaire(proUid: string, uid: string) {
   if (proUid === uid) return true;
   const { data } = await admin.from('elevage_cogerants').select('id').eq('uid_gerant', proUid).eq('uid_cogerant', uid).eq('statut', 'actif').is('date_fin', null).limit(1);
@@ -348,6 +379,7 @@ export async function POST(req: NextRequest) {
     /** Acceptation : logement attribué à chaque demande ({ demandeId: logementId }). */ logements?: Record<string, string> | null;
     /** Demande : heures choisies par le client ('HH:MM'). */ heureArrivee?: string | null; heureDepart?: string | null; heureEssai?: string | null;
     /** Essai : résultat donné par la pension. */ concluant?: boolean;
+    /** Nouvelle demande qui remplace des demandes en attente du client (« Modifier les dates »). */ remplaceIds?: string[] | null;
     /** Acceptation : heures et durées prévues, ajustées par la pension. */
     heures?: { arrivee?: string | null; depart?: string | null; dureeArrivee?: number | null; dureeDepart?: number | null } | null;
   };
@@ -381,6 +413,39 @@ export async function POST(req: NextRequest) {
       await notifClient('pension_sejour_refuse', 'Séjour non accepté',
         `Votre demande de séjour pour ${liste(noms) || 'votre animal'} (${periode(ouvertes[0])}) n'a pas pu être acceptée.${motif ? ` ${motif}` : ''}`);
       return NextResponse.json({ ok: true });
+    }
+    // Prolongation acceptée : le séjour existant est repoussé (pas de second séjour).
+    if (ouvertes.every(d => d.type_demande === 'prolongation')) {
+      if (!b.forcer) {
+        const parJour = new Map<string, string[]>();
+        for (const d of ouvertes) for (const j of nuitsDuSejour(d.date_arrivee as string, d.date_depart as string)) parJour.set(j, [...(parJour.get(j) ?? []), cleEsp(d.espece)]);
+        const { capacite, complets } = await joursComplets(d0.pro_uid as string, d0.pro_profile_id, [...parJour.keys()], j => parJour.get(j) ?? []);
+        if (complets.length) return NextResponse.json({ error: texteComplet(capacite, complets, ouvertes.length), complet: true, capacite, jours: complets }, { status: 409 });
+      }
+      const { data: verrouP } = await admin.from('pension_demandes').update({ statut: 'acceptee', decide_le: maintenant })
+        .in('id', ouvertes.map(d => d.id as string)).eq('statut', 'demande').select('id');
+      const okIds = new Set(((verrouP ?? []) as { id: string }[]).map(v => String(v.id)));
+      for (const d of ouvertes.filter(x => okIds.has(String(x.id)))) {
+        const { data: par } = await admin.from('pension_demandes').select('id, entree_id').eq('id', d.prolonge_demande_id as string).maybeSingle();
+        const parent = par as { id: string; entree_id: string | null } | null;
+        if (!parent) continue;
+        const hD = heureValide(b.heures?.depart) ? b.heures!.depart! : heureValide(d.heure_depart) ? d.heure_depart : null;
+        await admin.from('pension_demandes').update({ date_depart: d.date_depart, ...(hD ? { heure_depart: hD } : {}) }).eq('id', parent.id);
+        if (parent.entree_id) {
+          let { error: eMaj } = await admin.from('pension_entrees').update({ date_sortie_prevue: d.date_depart, ...(hD ? { heure_depart_prevue: hD } : {}) }).eq('id', parent.entree_id);
+          if (eMaj && hD) ({ error: eMaj } = await admin.from('pension_entrees').update({ date_sortie_prevue: d.date_depart }).eq('id', parent.entree_id));
+        }
+      }
+      await notifClient('pension_sejour_accepte', 'Prolongation acceptée',
+        `Le séjour de ${liste(noms)} est prolongé jusqu'au ${fr(ouvertes[0].date_depart as string)}.`);
+      return NextResponse.json({ ok: true, acceptees: okIds.size, prolongation: true });
+    }
+    // Chevauchement avec un autre séjour du même animal : jamais deux séjours en même temps.
+    for (const d of ouvertes) {
+      const ch = await chevauchements(d0.pro_uid as string, d0.pro_profile_id, [String(d.animal_id)], d.date_arrivee as string, d.date_depart as string, ouvertes.map(x => String(x.id)));
+      if (ch.length) {
+        return NextResponse.json({ error: `${texteChevauchement(ch)} Refusez cette demande : le client peut prolonger ou modifier son séjour.`, chevauchement: true }, { status: 409 });
+      }
     }
     // Places libres pour tous les animaux du groupe : la pension peut accepter
     // quand même (surbooking assumé).
@@ -557,6 +622,75 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
+  // ── Modifier les dates d'une demande encore en attente (client) : mêmes
+  //    animaux, mêmes heures ; contrôles : chevauchement, places, essai. ──
+  if (b.action === 'modifier') {
+    const ids = [...new Set([...(Array.isArray(b.demandeIds) ? b.demandeIds : []), ...(b.demandeId ? [b.demandeId] : [])].map(String))].slice(0, 20);
+    const { data } = ids.length ? await admin.from('pension_demandes').select('*').in('id', ids) : { data: [] };
+    const ds = ((data ?? []) as Demande[]).filter(d => d.client_uid === auth.uid && d.statut === 'demande' && d.type_demande !== 'prolongation');
+    if (!ds.length) return NextResponse.json({ error: 'Demande déjà traitée : contactez la pension.' }, { status: 409 });
+    const arr = b.dateArrivee ?? '', dep = b.dateDepart ?? '';
+    if (!JOUR.test(arr) || !JOUR.test(dep) || dep < arr || arr < maintenant.slice(0, 10)) {
+      return NextResponse.json({ error: 'Dates de séjour invalides.' }, { status: 400 });
+    }
+    if (ds.some(d => d.essai_date && String(d.essai_date) >= arr)) {
+      return NextResponse.json({ error: 'L\'essai doit avoir lieu avant l\'arrivée : annulez cette demande et refaites-la avec une nouvelle date d\'essai.' }, { status: 400 });
+    }
+    const d0 = ds[0];
+    const ch = await chevauchements(String(d0.pro_uid), d0.pro_profile_id, ds.map(d => String(d.animal_id)), arr, dep, ds.map(d => String(d.id)));
+    if (ch.length) return NextResponse.json({ error: texteChevauchement(ch), chevauchement: true }, { status: 409 });
+    const { capacite, complets } = await joursComplets(String(d0.pro_uid), d0.pro_profile_id, nuitsDuSejour(arr, dep), () => ds.map(d => cleEsp(d.espece)));
+    if (complets.length) return NextResponse.json({ error: `${texteComplet(capacite, complets, ds.length)} Choisissez d'autres dates.`, complet: true }, { status: 409 });
+    await admin.from('pension_demandes').update({ date_arrivee: arr, date_depart: dep }).in('id', ds.map(d => d.id as string)).eq('statut', 'demande');
+    await admin.from('notifications').insert({
+      uid: d0.pro_uid, ...(d0.pro_profile_id ? { profile_id: d0.pro_profile_id } : {}), type: 'pension_demande_sejour',
+      title: 'Demande de séjour modifiée',
+      body: `${liste(ds.map(d => d.animal_nom ?? 'Animal'))} : nouvelles dates du ${fr(arr)} au ${fr(dep)} (au lieu du ${fr(String(d0.date_arrivee))} au ${fr(String(d0.date_depart))}).`,
+      data: { demande_ids: ds.map(d => d.id) }, read: false,
+    });
+    return NextResponse.json({ ok: true });
+  }
+
+  // ── Prolongation d'un séjour accepté (client) : une demande de type
+  //    'prolongation' par animal, du départ prévu à la nouvelle date. ──
+  if (b.action === 'prolonger') {
+    const ids = [...new Set([...(Array.isArray(b.demandeIds) ? b.demandeIds : []), ...(b.demandeId ? [b.demandeId] : [])].map(String))].slice(0, 20);
+    const { data } = ids.length ? await admin.from('pension_demandes').select('*').in('id', ids) : { data: [] };
+    const parents = ((data ?? []) as Demande[]).filter(d => d.client_uid === auth.uid && d.statut === 'acceptee' && d.type_demande !== 'prolongation');
+    if (!parents.length) return NextResponse.json({ error: 'Séjour introuvable.' }, { status: 404 });
+    const nouveau = b.dateDepart ?? '';
+    if (!JOUR.test(nouveau) || parents.some(d => nouveau <= String(d.date_depart))) {
+      return NextResponse.json({ error: 'Choisissez une nouvelle date de départ après le départ prévu.' }, { status: 400 });
+    }
+    const p0 = parents[0];
+    // Déjà une prolongation en attente : pas de seconde.
+    const { data: enCours } = await admin.from('pension_demandes').select('id').in('prolonge_demande_id', parents.map(d => d.id as string)).eq('statut', 'demande').limit(1);
+    if ((enCours ?? []).length) return NextResponse.json({ error: 'Une prolongation est déjà en attente de réponse de la pension.' }, { status: 409 });
+    // Les jours ajoutés ne doivent pas chevaucher un autre séjour.
+    for (const d of parents) {
+      const ch = await chevauchements(String(d.pro_uid), d.pro_profile_id, [String(d.animal_id)], String(d.date_depart), nouveau, [String(d.id)]);
+      if (ch.length) return NextResponse.json({ error: `${texteChevauchement(ch)}` }, { status: 409 });
+    }
+    const lignes = parents.map(d => ({
+      pro_uid: d.pro_uid, pro_profile_id: d.pro_profile_id, client_uid: d.client_uid, client_profile_id: d.client_profile_id,
+      animal_id: d.animal_id, animal_nom: d.animal_nom, espece: d.espece, date_arrivee: d.date_depart, date_depart: nouveau,
+      nouveau_pensionnaire: false, hebergement: d.hebergement, message: (b.message ?? '').trim().slice(0, 1000) || null,
+      type_demande: 'prolongation', prolonge_demande_id: d.id,
+      ...(heureValide(b.heureDepart) ? { heure_depart: b.heureDepart } : {}),
+    }));
+    const { error } = await admin.from('pension_demandes').insert(lignes);
+    if (error) {
+      return NextResponse.json({ error: /type_demande|prolonge_demande_id/.test(error.message) ? 'Prolongation pas encore disponible (migration_pension_prolongation.sql à passer).' : error.message }, { status: 500 });
+    }
+    await admin.from('notifications').insert({
+      uid: p0.pro_uid, ...(p0.pro_profile_id ? { profile_id: p0.pro_profile_id } : {}), type: 'pension_demande_sejour',
+      title: 'Demande de prolongation',
+      body: `${liste(parents.map(d => d.animal_nom ?? 'Animal'))} : prolongation du séjour jusqu'au ${fr(nouveau)} (départ prévu le ${fr(String(p0.date_depart))}).`,
+      data: { demande_ids: parents.map(d => d.id) }, read: false,
+    });
+    return NextResponse.json({ ok: true });
+  }
+
   // ── Annulation par le client ──
   if (b.action === 'annuler') {
     const { data } = await admin.from('pension_demandes').select('id, client_uid, statut, pro_uid, pro_profile_id, animal_nom').eq('id', b.demandeId ?? '').maybeSingle();
@@ -612,6 +746,18 @@ export async function POST(req: NextRequest) {
     }
     essai = b.essaiDate as string;
   }
+  // « Modifier les dates » : demandes en attente du client remplacées par celle-ci.
+  let remplacees: string[] = [];
+  if (Array.isArray(b.remplaceIds) && b.remplaceIds.length) {
+    const { data: rs } = await admin.from('pension_demandes').select('id, client_uid, statut').in('id', b.remplaceIds.map(String).slice(0, 20));
+    remplacees = ((rs ?? []) as { id: string; client_uid: string; statut: string }[])
+      .filter(r => r.client_uid === auth.uid && r.statut === 'demande').map(r => String(r.id));
+  }
+  // Jamais deux séjours en même temps pour un animal dans cette pension.
+  const ch = await chevauchements(p.uid, p.id, animalIds, b.dateArrivee as string, b.dateDepart as string, remplacees);
+  if (ch.length) {
+    return NextResponse.json({ error: `${texteChevauchement(ch)} Pour changer les dates, modifiez ou prolongez ce séjour depuis vos demandes.`, chevauchement: true }, { status: 409 });
+  }
   // Places libres pour tous les animaux (la pension tranche ensuite).
   const especesDemande = animalIds.map(id => cleEsp(infosAnimal.get(id)?.espece));
   const { capacite, complets } = await joursComplets(p.uid, p.id, nuitsDuSejour(b.dateArrivee as string, b.dateDepart as string), () => especesDemande);
@@ -666,6 +812,11 @@ export async function POST(req: NextRequest) {
   if (error && heureEssai) ({ data: dems, error } = await admin.from('pension_demandes').insert(lignesDemande(false)).select('id'));
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   const demandeIds = ((dems ?? []) as { id: string }[]).map(d => d.id);
+  // Anciennes demandes remplacées : annulées (la pension voit la nouvelle).
+  if (remplacees.length) {
+    await admin.from('pension_demandes').update({ statut: 'annulee', motif_refus: 'Remplacée par une nouvelle demande (dates modifiées)', decide_le: maintenant })
+      .in('id', remplacees).eq('statut', 'demande');
+  }
   // La pension consulte la fiche de chaque animal (santé, alimentation) pour préparer le séjour.
   const permissions = ['read_basic', 'read_alimentation', 'read_health', 'write_notes'];
   for (const id of animalIds) {
@@ -683,7 +834,8 @@ export async function POST(req: NextRequest) {
     return `${n}${v === true ? ' (nouveau pensionnaire)' : v === false ? ' (déjà venu selon le client)' : ''}`;
   };
   await admin.from('notifications').insert({
-    uid: p.uid, profile_id: p.id, type: 'pension_demande_sejour', title: animalIds.length > 1 ? `Nouvelle demande de séjour · ${animalIds.length} animaux` : 'Nouvelle demande de séjour',
+    uid: p.uid, profile_id: p.id, type: 'pension_demande_sejour',
+    title: remplacees.length ? 'Demande de séjour modifiée' : animalIds.length > 1 ? `Nouvelle demande de séjour · ${animalIds.length} animaux` : 'Nouvelle demande de séjour',
     body: `${liste(animalIds.map(nom))} : du ${fr(b.dateArrivee as string)}${heureArrivee ? ` (${heureArrivee.replace(':', 'h')})` : ''} au ${fr(b.dateDepart as string)}${heureDepart ? ` (${heureDepart.replace(':', 'h')})` : ''}${essai ? `, essai proposé le ${fr(essai)}${heureEssai ? ` à ${heureEssai.replace(':', 'h')}` : ''}` : ''}.`,
     data: { demande_id: demandeIds[0], demande_ids: demandeIds }, read: false,
   });

@@ -50,8 +50,10 @@ class _PensionDashboardState extends State<PensionDashboard> {
   List<Map<String, dynamic>> _demandes = [];
   /// Visites de la pension (rdv « Visite de la pension ») : à confirmer et à venir.
   List<Map<String, dynamic>> _visites = [];
-  /// Onglet des demandes : 'sejours' | 'essais' | 'visites' (null = premier non vide).
+  /// Onglet des demandes : 'sejours' | 'essais' | 'prolongations' | 'visites' (null = premier non vide).
   String? _ongletDemandes;
+  /// Demande qui chevauche un autre séjour du même animal : id → texte (acceptation bloquée).
+  Map<String, String> _conflits = {};
   final Map<String, Map<String, dynamic>> _animaux = {};
 
   @override
@@ -96,6 +98,37 @@ class _PensionDashboardState extends State<PensionDashboard> {
     ]);
     _sejours = r[0].where(sejourDuProfil).toList();
     _demandes = r[1];
+    // Chevauchements : séjours en cours / à venir et autres demandes du même animal.
+    try {
+      final aVoir = _demandes.where((d) => d['type_demande'] != 'prolongation').toList();
+      final aids = {for (final d in aVoir) d['animal_id'].toString()}.toList();
+      final entrees = aids.isEmpty ? <Map<String, dynamic>>[] : _liste(await _supa.from('pension_entrees')
+          .select('animal_id, date_entree, date_sortie_prevue, essai').eq('pro_uid', uid).eq('statut', 'en_pension').inFilter('animal_id', aids))
+          .where((e) => e['essai'] != true).toList();
+      String j(Object? v) => (v?.toString() ?? '').length >= 10 ? v.toString().substring(0, 10) : (v?.toString() ?? '');
+      final cf = <String, String>{};
+      for (final d in aVoir) {
+        final arr = j(d['date_arrivee']), dep = j(d['date_depart']);
+        final autres = [
+          for (final e in entrees)
+            if (e['animal_id'].toString() == d['animal_id'].toString() && j(e['date_entree']).compareTo(dep) < 0
+                && (j(e['date_sortie_prevue']).isEmpty || j(e['date_sortie_prevue']).compareTo(arr) > 0))
+              (j(e['date_entree']), j(e['date_sortie_prevue'])),
+          for (final x in _demandes)
+            if (x['id'] != d['id'] && x['animal_id'].toString() == d['animal_id'].toString()
+                && j(x['date_arrivee']).compareTo(dep) < 0 && j(x['date_depart']).compareTo(arr) > 0
+                && !(x['client_uid'] == d['client_uid'] && j(x['date_arrivee']) == arr && j(x['date_depart']) == dep))
+              (j(x['date_arrivee']), j(x['date_depart'])),
+        ];
+        if (autres.isNotEmpty) {
+          cf[d['id'].toString()] = '${d['animal_nom'] ?? 'Cet animal'} : chevauche le séjour du ${_jm(autres.first.$1)}'
+              '${autres.first.$2.isNotEmpty ? ' au ${_jm(autres.first.$2)}' : ''}';
+        }
+      }
+      _conflits = cf;
+    } catch (_) {
+      _conflits = {};
+    }
     // Visites de la pension : à confirmer, et confirmées à venir.
     try {
       var vq = _supa.from('rdv').select('id, date_heure, statut, client_profile_id, client_nom_manuel, animal_id, animal_nom_manuel, premiere_visite')
@@ -270,9 +303,12 @@ class _PensionDashboardState extends State<PensionDashboard> {
   Widget _demandesSection() {
     if (_demandes.isEmpty && _visites.isEmpty) return const SizedBox.shrink();
     // Séjours, essais (séjour avec une date d'essai) et visites de la pension.
-    final essais = _groupesDemandes.where((g) => g.any((x) => x['essai_date'] != null)).toList();
-    final sejours = _groupesDemandes.where((g) => !g.any((x) => x['essai_date'] != null)).toList();
-    final onglets = [('sejours', 'Séjours', sejours.length), ('essais', 'Essais', essais.length), ('visites', 'Visites', _visites.length)];
+    bool estProlong(List<Map<String, dynamic>> g) => g.every((x) => x['type_demande'] == 'prolongation');
+    final prolongations = _groupesDemandes.where(estProlong).toList();
+    final essais = _groupesDemandes.where((g) => !estProlong(g) && g.any((x) => x['essai_date'] != null)).toList();
+    final sejours = _groupesDemandes.where((g) => !estProlong(g) && !g.any((x) => x['essai_date'] != null)).toList();
+    final onglets = [('sejours', 'Séjours', sejours.length), ('essais', 'Essais', essais.length),
+      ('prolongations', 'Prolongations', prolongations.length), ('visites', 'Visites', _visites.length)];
     final actif = _ongletDemandes ?? onglets.firstWhere((o) => o.$3 > 0, orElse: () => onglets.first).$1;
     final groupes = actif == 'essais' ? essais : sejours;
     return Padding(
@@ -288,7 +324,33 @@ class _PensionDashboardState extends State<PensionDashboard> {
               onSelected: (_) => setState(() => _ongletDemandes = o.$1),
             ),
         ]),
-        if (actif == 'visites') ...[
+        if (actif == 'prolongations') ...[
+          if (prolongations.isEmpty)
+            const Padding(padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text('Aucune demande de prolongation.', style: TextStyle(fontFamily: 'Galey', fontSize: 13, color: _muted))),
+          for (final g in prolongations)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(g.map((x) => x['animal_nom'] ?? 'Animal').join(', '),
+                    style: const TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700, fontSize: 14)),
+                Text('Prolongation : départ repoussé du ${_jm(g.first['date_arrivee'])} au ${_jm(g.first['date_depart'])}'
+                    '${g.first['heure_depart'] != null ? ' (${g.first['heure_depart'].toString().replaceAll(':', 'h')})' : ''}',
+                    style: const TextStyle(fontFamily: 'Galey', fontSize: 13, color: _muted)),
+                if ((g.first['message']?.toString() ?? '').isNotEmpty)
+                  Text('« ${g.first['message']} »', style: const TextStyle(fontFamily: 'Galey', fontSize: 12.5, color: _muted)),
+                Row(children: [
+                  FilledButton(
+                    onPressed: () async { if (await deciderDemandesPension(context, g, true) && mounted) { setState(() => _loading = true); _charger(); } },
+                    style: FilledButton.styleFrom(backgroundColor: _vert, visualDensity: VisualDensity.compact),
+                    child: const Text('Accepter', style: TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w600))),
+                  const SizedBox(width: 8),
+                  TextButton(onPressed: () async { if (await deciderDemandesPension(context, g, false) && mounted) { setState(() => _loading = true); _charger(); } },
+                      child: const Text('Refuser', style: TextStyle(fontFamily: 'Galey'))),
+                ]),
+              ]),
+            ),
+        ] else if (actif == 'visites') ...[
           Align(alignment: Alignment.centerLeft, child: TextButton(
             onPressed: () => _go(const ProAgendaPage(initialTabIndex: 0)),
             style: TextButton.styleFrom(foregroundColor: _teal, padding: EdgeInsets.zero),
@@ -348,11 +410,21 @@ class _PensionDashboardState extends State<PensionDashboard> {
                   style: const TextStyle(fontFamily: 'Galey', fontSize: 13, color: _muted)),
               if ((d['message']?.toString() ?? '').isNotEmpty)
                 Text('« ${d['message']} »', style: const TextStyle(fontFamily: 'Galey', fontSize: 12.5, color: _muted)),
+              if (g.any((x) => _conflits.containsKey(x['id'].toString())))
+                Container(
+                  margin: const EdgeInsets.only(top: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(color: const Color(0xFFFEF3C7), borderRadius: BorderRadius.circular(8)),
+                  child: Text('${g.where((x) => _conflits.containsKey(x['id'].toString())).map((x) => _conflits[x['id'].toString()]).join(' · ')} — acceptation impossible.',
+                      style: const TextStyle(fontFamily: 'Galey', fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFB45309))),
+                ),
               Row(children: [
-                FilledButton(onPressed: () async { if (await accepterDemandesPension(context, g) && mounted) { setState(() => _loading = true); _charger(); } }, style: FilledButton.styleFrom(backgroundColor: _vert, visualDensity: VisualDensity.compact),
+                FilledButton(onPressed: g.any((x) => _conflits.containsKey(x['id'].toString())) ? null : () async { if (await accepterDemandesPension(context, g) && mounted) { setState(() => _loading = true); _charger(); } }, style: FilledButton.styleFrom(backgroundColor: _vert, visualDensity: VisualDensity.compact),
                     child: Text(g.length > 1 ? 'Accepter les ${g.length}' : 'Accepter', style: const TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w600))),
                 const SizedBox(width: 8),
-                TextButton(onPressed: () async { if (await deciderDemandesPension(context, g, false) && mounted) { setState(() => _loading = true); _charger(); } }, child: const Text('Refuser', style: TextStyle(fontFamily: 'Galey'))),
+                TextButton(onPressed: () async { if (await deciderDemandesPension(context, g, false,
+                    motifDefaut: g.any((x) => _conflits.containsKey(x['id'].toString()))
+                        ? 'Ces dates chevauchent un séjour déjà prévu : prolongez ou modifiez ce séjour depuis vos demandes.' : '') && mounted) { setState(() => _loading = true); _charger(); } }, child: const Text('Refuser', style: TextStyle(fontFamily: 'Galey'))),
                 const Spacer(),
                 if (g.length == 1)
                   TextButton(onPressed: () => _go(AnimalFichePensionPage(animalId: d['animal_id'].toString(), animalNom: d['animal_nom']?.toString() ?? 'Animal')),

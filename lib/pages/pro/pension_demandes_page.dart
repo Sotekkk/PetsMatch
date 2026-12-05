@@ -186,11 +186,11 @@ Future<bool> accepterDemandesPension(BuildContext context, List<Map<String, dyna
 }
 
 
-Future<bool> deciderDemandesPension(BuildContext context, List<Map<String, dynamic>> g, bool accepter, {bool forcer = false, Map<String, String>? logements, Map<String, dynamic>? heures}) async {
+Future<bool> deciderDemandesPension(BuildContext context, List<Map<String, dynamic>> g, bool accepter, {bool forcer = false, Map<String, String>? logements, Map<String, dynamic>? heures, String motifDefaut = ''}) async {
   final d = g.first;
   String? motif;
   if (!accepter) {
-    final ctrl = TextEditingController();
+    final ctrl = TextEditingController(text: motifDefaut);
     final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('Refuser la demande', style: TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700)),
       content: TextField(controller: ctrl, maxLines: 3, decoration: const InputDecoration(
