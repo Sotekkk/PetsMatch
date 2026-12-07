@@ -221,6 +221,26 @@ class _FinalisationSheetState extends State<_FinalisationSheet> {
   }
 
   /// Prépare le contrat, le signe avec la signature enregistrée, l'envoie au client.
+  /// Voir le contrat : celui déjà préparé, sinon un brouillon (rien n'est envoyé au client).
+  Future<void> _voirContrat() async {
+    var token = _contrat?['token']?.toString();
+    if (token == null) {
+      setState(() => _envoi = true);
+      try {
+        final r = await http.post(Uri.parse('$kSiteBaseUrl/api/pension/contrat'), headers: await siteApiHeaders(),
+            body: jsonEncode({'entreeId': widget.entree['id'], 'entreeIds': _tousIds}));
+        final c = jsonDecode(r.body) as Map<String, dynamic>;
+        if (r.statusCode != 200 || c['token'] == null) throw Exception(c['error'] ?? 'Contrat impossible');
+        token = c['token'].toString();
+      } catch (err) {
+        if (mounted) setState(() { _erreur = true; _message = err.toString().replaceFirst('Exception: ', ''); });
+      }
+      if (mounted) setState(() => _envoi = false);
+    }
+    if (token == null || !mounted) return;
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => ContratSignaturePage(token: token!)));
+  }
+
   Future<void> _contratSigneEtEnvoye() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return;
@@ -375,16 +395,27 @@ class _FinalisationSheetState extends State<_FinalisationSheet> {
                 dense: true, contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading, activeColor: _teal,
                 title: Text('Envoyer aussi par e-mail ($adresse)', style: const TextStyle(fontFamily: 'Galey', fontSize: 12.5)),
               ),
-            FilledButton(
-              onPressed: _envoi ? null : _contratSigneEtEnvoye,
-              style: FilledButton.styleFrom(backgroundColor: _teal),
-              child: Text(_envoi ? 'Envoi…' : contratFait ? (widget.arrivee ? 'Renvoyer au client' : 'Relancer la signature') : 'Préparer, signer et envoyer',
-                  style: const TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w600)),
-            ),
+            Row(children: [
+              if (_choixContrat != 'mien' || c != null) ...[
+                Expanded(child: OutlinedButton(
+                  onPressed: _envoi ? null : _voirContrat,
+                  style: OutlinedButton.styleFrom(foregroundColor: _teal, side: const BorderSide(color: _teal)),
+                  child: const Text('Voir le contrat', style: TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w600)),
+                )),
+                const SizedBox(width: 8),
+              ],
+              Expanded(flex: 2, child: FilledButton(
+                onPressed: _envoi ? null : _contratSigneEtEnvoye,
+                style: FilledButton.styleFrom(backgroundColor: _teal),
+                child: Text(_envoi ? 'Envoi…' : contratFait ? (widget.arrivee ? 'Renvoyer au client' : 'Relancer la signature') : 'Préparer, signer et envoyer',
+                    style: const TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w600)),
+              )),
+            ]),
           ],
           if (_message != null)
             Text(_message!, style: _petit.copyWith(color: _erreur ? const Color(0xFFB3261E) : _vert)),
-          if (c != null)
+          // Contrat signé : plus de bouton d'envoi, mais toujours consultable.
+          if (c != null && statut == 'signe')
             TextButton(
               onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ContratSignaturePage(token: c['token'].toString()))),
               style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: _teal),

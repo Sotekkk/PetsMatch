@@ -180,6 +180,19 @@ export default function FinalisationSejourModal({ entree, mode, proProfileId, pe
     ].filter(Boolean).join(' · '));
   }
 
+  /** Voir le contrat : celui déjà préparé, sinon un brouillon (rien n'est envoyé au client). */
+  async function voirContrat() {
+    if (contrat) { window.open(`/signer-contrat/${contrat.token}`, '_blank', 'noopener'); return; }
+    // Onglet ouvert tout de suite (sinon bloqué par le navigateur), adresse posée ensuite.
+    const onglet = window.open('', '_blank');
+    const r = await apiFetch('/api/pension/contrat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entreeId: entree.id, entreeIds: tousIds }) });
+    const c = await r.json().catch(() => ({})) as Contrat & { error?: string };
+    if (!r.ok || !c.token) { onglet?.close(); setEtatContrat('erreur'); setMessageContrat(c.error ?? 'Contrat impossible'); return; }
+    if (onglet) onglet.location.href = `/signer-contrat/${c.token}`;
+    else window.open(`/signer-contrat/${c.token}`, '_blank', 'noopener');
+  }
+
   const etapeFaite = true; // la fenêtre s'ouvre une fois l'arrivée / le départ enregistré
   const contratFait = !!contrat && contrat.statut !== 'brouillon';
   const libContrat = !contrat ? 'À préparer'
@@ -247,14 +260,21 @@ export default function FinalisationSejourModal({ entree, mode, proProfileId, pe
                     Envoyer aussi par e-mail ({contrat?.client_email ?? entree.proprietaire_email})
                   </label>
                 )}
-                <button onClick={contratSigneEtEnvoye} disabled={etatContrat === 'envoi'}
-                  className="w-full py-2 rounded-xl text-sm font-semibold text-white bg-[#0C5C6C] disabled:opacity-50">
-                  {etatContrat === 'envoi' ? 'Envoi…' : contratFait ? (mode === 'depart' ? 'Relancer la signature' : 'Renvoyer au client') : 'Préparer, signer et envoyer'}
-                </button>
+                <div className="flex gap-2">
+                  {(choixContrat !== 'mien' || contrat) && (
+                    <button onClick={voirContrat} disabled={etatContrat === 'envoi'}
+                      className="flex-1 py-2 rounded-xl text-sm font-semibold border border-[#0C5C6C] text-[#0C5C6C] disabled:opacity-50">
+                      Voir le contrat
+                    </button>
+                  )}
+                  <button onClick={contratSigneEtEnvoye} disabled={etatContrat === 'envoi'}
+                    className="flex-[2] py-2 rounded-xl text-sm font-semibold text-white bg-[#0C5C6C] disabled:opacity-50">
+                    {etatContrat === 'envoi' ? 'Envoi…' : contratFait ? (mode === 'depart' ? 'Relancer la signature' : 'Renvoyer au client') : 'Préparer, signer et envoyer'}
+                  </button>
+                </div>
               </>
             )}
             {messageContrat && <p className={`text-xs ${etatContrat === 'erreur' ? 'text-[#B3261E]' : 'text-[#2E7D5E]'}`}>{messageContrat}</p>}
-            {contrat && <a href={`/signer-contrat/${contrat.token}`} target="_blank" rel="noopener" className="text-xs font-semibold text-[#0C5C6C]">Voir le contrat</a>}
           </div>
         </div>
 
