@@ -3735,8 +3735,30 @@ class _FacturationSheetState extends State<PensionFacturationSheet> {
         liste.add(_AutreSejour(x, n, sx?.prixNuit ?? 0, sx?.reductionPct ?? 0));
       }
       if (mounted) setState(() => _autres = liste);
+      // Factures d'arrhes (acompte) du séjour : réglées = déduites du solde ;
+      // non réglées = signalées, jamais déduites.
+      final ids = [widget.entree['id'].toString(), for (final x in autres) x['id'].toString()];
+      final fa = await Supabase.instance.client.from('factures')
+          .select('id, numero_affichage, numero_facture, total_ttc, statut, source_pension_entree_id')
+          .eq('type_facture', 'acompte').inFilter('source_pension_entree_id', ids).neq('statut', 'annulee');
+      if (mounted) {
+        setState(() => _arrhes = [
+              for (final f in fa as List)
+                if (((f['total_ttc'] as num?)?.toDouble() ?? 0) > 0)
+                  (numero: (f['numero_affichage'] ?? f['numero_facture'] ?? '').toString(), total: (f['total_ttc'] as num).toDouble(),
+                   statut: f['statut']?.toString() ?? '', sejour: f['source_pension_entree_id'].toString()),
+            ]);
+      }
     } catch (_) {}
   }
+
+  List<({String numero, double total, String statut, String sejour})> _arrhes = [];
+  Set<String> get _sejoursInclus => {widget.entree['id'].toString(), for (final a in _autresInclus) a.entree['id'].toString()};
+  List<({String numero, double total, String statut, String sejour})> get _arrhesReglees =>
+      _isAcompte ? const [] : _arrhes.where((a) => a.statut == 'payee' && _sejoursInclus.contains(a.sejour)).toList();
+  List<({String numero, double total, String statut, String sejour})> get _arrhesNonReglees =>
+      _isAcompte ? const [] : _arrhes.where((a) => a.statut != 'payee' && _sejoursInclus.contains(a.sejour)).toList();
+  double get _totalArrhes => (_arrhesReglees.fold<double>(0, (n, a) => n + a.total) * 100).round() / 100;
 
   String _pctTxt(double p) => p == p.roundToDouble() ? p.toStringAsFixed(0) : p.toString();
 
@@ -3996,6 +4018,21 @@ class _FacturationSheetState extends State<PensionFacturationSheet> {
                           ? (_isAcompte ? 'Total TTC séjour' : 'TOTAL TTC')
                           : (_isAcompte ? 'Total séjour' : 'TOTAL'),
                       _fmt(_total), bold: !_isAcompte),
+                    for (final a in _arrhesReglees) ...[
+                      const SizedBox(height: 4),
+                      _totalRow('Arrhes réglées (facture n° ${a.numero}, acquittée)', '− ${_fmt(a.total)}'),
+                    ],
+                    if (_totalArrhes > 0) ...[
+                      const Divider(height: 12, color: Color(0xFFE5E7EB)),
+                      _totalRow('Reste à payer', _fmt((_total - _totalArrhes).clamp(0, double.infinity).toDouble()), bold: true),
+                    ],
+                    for (final a in _arrhesNonReglees)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text("Facture d'arrhes n° ${a.numero} (${_fmt(a.total)}) non réglée : elle n'est pas déduite. "
+                            'Enregistrez son paiement dans la Facturation pour la déduire.',
+                            style: const TextStyle(fontFamily: 'Galey', fontSize: 12, color: Color(0xFFB45309))),
+                      ),
                     if (_isAcompte) ...[
                       const SizedBox(height: 4),
                       _totalRow('Solde restant à la sortie', _fmt(_solde)),
@@ -4144,6 +4181,11 @@ class _FacturationSheetState extends State<PensionFacturationSheet> {
                 prixHT: tauxTVA > 0 ? ((_supp / (1 + tauxTVA / 100)) * 100).round() / 100 : _supp,
                 prixTTC: _supp, tauxTVA: tauxTVA, animalId: animalId, animalNom: e['animal_nom']?.toString(), animalIdentification: identDe(e)),
           for (final a in _autresInclus) lignePension(a.entree, a.prix, a.n, a.red),
+          // Arrhes réglées (facture d'acompte acquittée) : déduites du solde.
+          for (final a in _arrhesReglees)
+            FacturePrefillLigne(designation: 'Arrhes déjà réglées (facture n° ${a.numero})',
+                prixHT: tauxTVA > 0 ? -((a.total / (1 + tauxTVA / 100)) * 100).round() / 100 : -a.total,
+                prixTTC: -a.total, quantite: 1, tauxTVA: tauxTVA),
         ],
       ];
 

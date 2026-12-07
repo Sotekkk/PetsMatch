@@ -47,6 +47,9 @@ export function PensionFacturationModal({ entree, proProfileId, pensionNom, onCl
   const [emetteur, setEmetteur] = useState<PensionFactureEmetteur | null>(null);
   const [reduction, setReduction] = useState('');
   const [autres, setAutres] = useState<AutreSejour[]>([]);
+  // Factures d'arrhes (acompte) du séjour : réglées (acquittées) = déduites du
+  // solde ; non réglées = signalées, jamais déduites.
+  const [arrhes, setArrhes] = useState<{ id: string; numero: string; total: number; statut: string; sejour: string }[]>([]);
 
   // Tarification automatisée — pré-remplit le tarif/nuit suggéré à partir de
   // la config du pro (prix par espèce + réduction séjour long), reste
@@ -95,6 +98,13 @@ export function PensionFacturationModal({ entree, proProfileId, pensionNom, onCl
           reduction: sx?.reductionPct ? String(sx.reductionPct) : '', inclus: true });
       }
       setAutres(liste);
+      const idsSejours = [String(entree.id), ...autresSejours.map(x => String(x.id))];
+      const { data: fa } = await supabase.from('factures')
+        .select('id, numero_affichage, numero_facture, total_ttc, statut, source_pension_entree_id')
+        .eq('type_facture', 'acompte').in('source_pension_entree_id', idsSejours).neq('statut', 'annulee');
+      setArrhes(((fa ?? []) as { id: string; numero_affichage: string | null; numero_facture: string | number | null; total_ttc: number | null; statut: string; source_pension_entree_id: string }[])
+        .filter(f => Number(f.total_ttc) > 0)
+        .map(f => ({ id: f.id, numero: String(f.numero_affichage ?? f.numero_facture ?? ''), total: Number(f.total_ttc), statut: f.statut, sejour: String(f.source_pension_entree_id) })));
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [proProfileId, entree.id]);
@@ -107,6 +117,10 @@ export function PensionFacturationModal({ entree, proProfileId, pensionNom, onCl
   const pension = (tarifNuit: number, nuits: number, red: number) =>
     Math.round(tarifNuit * nuits * (1 - Math.min(100, Math.max(0, red)) / 100) * 100) / 100;
   const autresInclus = autres.filter(a => a.inclus);
+  const sejoursInclus = new Set([String(entree.id), ...autresInclus.map(a => String(a.entree.id))]);
+  const arrhesReglees = isAcompte ? [] : arrhes.filter(a => a.statut === 'payee' && sejoursInclus.has(a.sejour));
+  const arrhesNonReglees = isAcompte ? [] : arrhes.filter(a => a.statut !== 'payee' && sejoursInclus.has(a.sejour));
+  const totalArrhes = Math.round(arrhesReglees.reduce((n, a) => n + a.total, 0) * 100) / 100;
   // Tarifs de la pension = prix TTC annoncés au client : la TVA est comprise
   // (le HT en est déduit), jamais ajoutée par-dessus.
   const totalTTC = pension(tarifNum, nuitsNum, reductionNum)
@@ -170,6 +184,9 @@ export function PensionFacturationModal({ entree, proProfileId, pensionNom, onCl
             prixUnitaire: tva ? Math.round(suppNum / (1 + tva / 100) * 100) / 100 : suppNum, prixTTC: suppNum, tva,
             animalId: entree.animal_id ?? null, animalNom: entree.animal_nom ?? null, animalIdentification: identEntree }] : []),
           ...autresInclus.map(a => lignePension(a.entree, num(a.tarif), parseInt(a.nuits, 10) || 1, num(a.reduction))),
+          // Arrhes réglées (facture d'acompte acquittée) : déduites du solde.
+          ...arrhesReglees.map(a => ({ description: `Arrhes déjà réglées (facture n° ${a.numero})`, quantite: 1,
+            prixUnitaire: tva ? -Math.round(a.total / (1 + tva / 100) * 100) / 100 : -a.total, prixTTC: -a.total, tva })),
         ];
     // Client du séjour (demande, sinon propriétaire de la fiche — profil exact).
     const c = await clientDuSejour(supabase, entree as unknown as Record<string, unknown>);
@@ -318,9 +335,24 @@ export function PensionFacturationModal({ entree, proProfileId, pensionNom, onCl
               <div style={{ borderTop: '1px solid #e5e7eb', margin: '8px 0' }} />
             </>
           )}
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: 'Galey, sans-serif', fontSize: isAcompte ? 13 : 15, fontWeight: isAcompte ? 400 : 700, color: isAcompte ? '#6b7280' : TEAL }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: 'Galey, sans-serif', fontSize: isAcompte || totalArrhes ? 13 : 15, fontWeight: isAcompte || totalArrhes ? 400 : 700, color: isAcompte || totalArrhes ? '#6b7280' : TEAL }}>
             <span>{avecTVA ? 'TOTAL TTC séjour' : 'TOTAL séjour'}</span><span>{fmt(total)}</span>
           </div>
+          {arrhesReglees.map(a => (
+            <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', fontFamily: 'Galey, sans-serif', fontSize: 13, color: '#2E7D5E', margin: '4px 0' }}>
+              <span>Arrhes réglées (facture n° {a.numero}, acquittée)</span><span>− {fmt(a.total)}</span>
+            </div>
+          ))}
+          {totalArrhes > 0 && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: 'Galey, sans-serif', fontSize: 15, fontWeight: 700, color: TEAL, marginTop: 6 }}>
+              <span>Reste à payer</span><span>{fmt(Math.max(0, total - totalArrhes))}</span>
+            </div>
+          )}
+          {arrhesNonReglees.map(a => (
+            <p key={a.id} style={{ fontFamily: 'Galey, sans-serif', fontSize: 12, color: '#B45309', margin: '6px 0 0' }}>
+              Facture d&apos;arrhes n° {a.numero} ({fmt(a.total)}) non réglée : elle n&apos;est pas déduite. Enregistrez son paiement dans la Facturation pour la déduire.
+            </p>
+          ))}
           {isAcompte && (
             <>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: 'Galey, sans-serif', fontSize: 13, color: '#6b7280', margin: '4px 0' }}>
