@@ -131,10 +131,12 @@ export async function acomptesGarde(ids: string[]): Promise<{ id: string; numero
   return error ? [] : (data ?? []) as { id: string; numero_affichage?: string | null; total_ttc?: number | null; statut?: string }[];
 }
 
-/** Lignes de déduction (TTC négatif) des acomptes de la garde. */
+/** Lignes de déduction (TTC négatif) des acomptes de la garde — seulement
+ *  ceux réglés (facture d'acompte acquittée) : un acompte non payé reste dû,
+ *  il n'est pas déduit (même règle que la pension et le photographe). */
 export async function deductionsAcompteGarde(ids: string[]) {
-  return (await acomptesGarde(ids)).map(a => ({
-    description: `Acompte versé — facture ${a.numero_affichage ?? ''}`.trim(),
+  return (await acomptesGarde(ids)).filter(a => a.statut === 'payee' && Number(a.total_ttc) > 0).map(a => ({
+    description: `Acompte déjà réglé — facture ${a.numero_affichage ?? ''}`.trim(),
     quantite: 1, prixUnitaire: 0, prixTTC: -(Number(a.total_ttc) || 0), tva: 20, commune: true,
   }));
 }

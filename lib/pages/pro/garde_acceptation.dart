@@ -101,15 +101,17 @@ Future<GardeChiffrage> chiffrerGarde(List<Map<String, dynamic>> rdvs) async {
   return GardeChiffrage(lignes, total, forfait: fg, nbAFacturer: n);
 }
 
-/// Acomptes déjà demandés pour cette garde : lignes de déduction (montant TTC
-/// négatif) de la facture finale.
+/// Acomptes réglés de cette garde (facture d'acompte acquittée) : lignes de
+/// déduction (montant TTC négatif) de la facture finale. Un acompte non payé
+/// reste dû et n'est pas déduit (même règle que la pension et le photographe).
 Future<List<FacturePrefillLigne>> deductionsAcompteGarde(List<Map<String, dynamic>> rdvs) async {
   final acs = await acomptesGarde([for (final r in rdvs) r['id']?.toString() ?? ''].where((x) => x.isNotEmpty).toList());
   return [
     for (final a in acs)
+      if (a['statut'] == 'payee' && ((a['total_ttc'] as num?)?.toDouble() ?? 0) > 0)
       FacturePrefillLigne(
-        designation: 'Acompte versé — facture ${a['numero_affichage'] ?? ''}'.trim(),
-        description: a['statut'] == 'payee' ? 'Déduit du montant de la garde' : 'Déduit du montant de la garde (acompte non encore réglé)',
+        designation: 'Acompte déjà réglé — facture ${a['numero_affichage'] ?? ''}'.trim(),
+        description: 'Déduit du montant de la garde',
         prixHT: 0, prixTTC: -((a['total_ttc'] as num?)?.toDouble() ?? 0), quantite: 1, tauxTVA: 20, commune: true),
   ];
 }
