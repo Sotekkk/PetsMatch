@@ -955,8 +955,10 @@ function getNotifUrl(n: Notif, proType?: string): string | null {
     case 'sterilisation_declaree':
     case 'sterilisation_a_valider':
     case 'sterilisation_rappel':
-    case 'cession_anniversaire':
       return d.tab === 'suivi_cessions' ? '/mes-animaux?tab=suivi' : (d.animalId ? `/mes-animaux/${d.animalId}` : '/mes-animaux?tab=suivi');
+    // Anniversaire d'un animal cédé : fenêtre « Envoyer mes vœux » ouverte pour CET animal.
+    case 'cession_anniversaire':
+      return d.animalId ? `/mes-animaux?tab=suivi&voeux=${encodeURIComponent(String(d.animalId))}` : '/mes-animaux?tab=suivi';
     case 'sterilisation_validee':
     case 'sterilisation_relance':
       return d.animalId ? `/mes-animaux/${d.animalId}` : '/mes-animaux';

@@ -26,6 +26,8 @@ class SuiviCessionsTab extends StatefulWidget {
   final List<Map<String, dynamic>> animaux;
   final bool loading;
   final Future<void> Function() onChanged;
+  /// Notification d'anniversaire : animal dont la fenêtre de vœux s'ouvre d'office.
+  final String? voeuxAnimalId;
 
   const SuiviCessionsTab({
     super.key,
@@ -34,6 +36,7 @@ class SuiviCessionsTab extends StatefulWidget {
     required this.animaux,
     required this.loading,
     required this.onChanged,
+    this.voeuxAnimalId,
   });
 
   @override
@@ -58,6 +61,7 @@ class _SuiviCessionsTabState extends State<SuiviCessionsTab> {
   void initState() {
     super.initState();
     _loadAnnivSetting();
+    _ouvrirVoeuxDemandes();
   }
 
   @override
@@ -308,6 +312,23 @@ class _SuiviCessionsTabState extends State<SuiviCessionsTab> {
   /// Application, WhatsApp, SMS, Email. Fonctionne même sans compte PetsMatch
   /// (les coordonnées viennent du contrat / de la fiche cession / de la
   /// correction manuelle, cf. [[project_cession_sterilisation]]).
+  bool _voeuxOuverts = false;
+  @override
+  void didUpdateWidget(covariant SuiviCessionsTab old) {
+    super.didUpdateWidget(old);
+    _ouvrirVoeuxDemandes();
+  }
+
+  /// Ouverture depuis la notification d'anniversaire : une seule fois, dès que l'animal est chargé.
+  void _ouvrirVoeuxDemandes() {
+    final id = widget.voeuxAnimalId;
+    if (id == null || _voeuxOuverts || widget.loading) return;
+    final a = widget.animaux.where((x) => x['id']?.toString() == id).firstOrNull;
+    if (a == null) return;
+    _voeuxOuverts = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _envoyerVoeux(a); });
+  }
+
   Future<void> _envoyerVoeux(Map<String, dynamic> a) async {
     setState(() => _wishing = a['id'] as String);
     Map<String, String> c;

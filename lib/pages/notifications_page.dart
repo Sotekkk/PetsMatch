@@ -1187,8 +1187,10 @@ class _NotificationsPageState extends State<NotificationsPage> {
     // Suivi stérilisation / anniversaires côté éleveur → onglet « Suivi »
     if (type == 'sterilisation_declaree' || type == 'sterilisation_a_valider' ||
         type == 'sterilisation_rappel' || type == 'cession_anniversaire') {
+      // Anniversaire : fenêtre « Envoyer mes vœux » ouverte pour CET animal.
+      final voeux = type == 'cession_anniversaire' && data is Map ? data['animalId']?.toString() : null;
       await Navigator.push(context, MaterialPageRoute(
-        builder: (_) => const MesAnimauxPage(initialTab: 2),
+        builder: (_) => MesAnimauxPage(initialTab: 2, voeuxAnimalId: voeux),
       ));
       return;
     }

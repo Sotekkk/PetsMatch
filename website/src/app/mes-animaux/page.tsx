@@ -974,6 +974,7 @@ function MesAnimauxPageInner() {
           myUid={user.uid}
           activeProfileId={activeProfileId ?? null}
           onLocalUpdate={(id, patch) => setAnimaux(prev => prev.map(a => a.id === id ? { ...a, ...patch } : a))}
+          voeuxAnimalId={searchParams.get('voeux')}
         />
       )}
 

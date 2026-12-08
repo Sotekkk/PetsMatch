@@ -79,7 +79,9 @@ class MesAnimauxPage extends StatefulWidget {
   final bool ouvrirAjout;
   /// Ouvre « Bébés » filtré sur cette portée (lien depuis la gestation).
   final String? porteeId;
-  const MesAnimauxPage({super.key, this.initialTab = 0, this.employeur, this.embedded = false, this.ouvrirAjout = false, this.porteeId});
+  /// Notification d'anniversaire : animal cédé dont la fenêtre de vœux s'ouvre (onglet Suivi).
+  final String? voeuxAnimalId;
+  const MesAnimauxPage({super.key, this.initialTab = 0, this.employeur, this.embedded = false, this.ouvrirAjout = false, this.porteeId, this.voeuxAnimalId});
   @override
   State<MesAnimauxPage> createState() => _MesAnimauxPageState();
 }
@@ -1089,6 +1091,7 @@ class _MesAnimauxPageState extends State<MesAnimauxPage>
               animaux: _animauxData,
               loading: _loading,
               onChanged: _loadAnimaux,
+              voeuxAnimalId: widget.voeuxAnimalId,
             ),
             _buildDecedesTab(),
           ],

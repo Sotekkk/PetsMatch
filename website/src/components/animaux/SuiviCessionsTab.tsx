@@ -34,6 +34,8 @@ interface Props {
   myUid?: string;
   activeProfileId?: string | null;
   onLocalUpdate: (id: string, patch: Partial<AnimalLite>) => void;
+  /** Notification d'anniversaire : animal dont la fenêtre de vœux s'ouvre d'office. */
+  voeuxAnimalId?: string | null;
 }
 
 interface Contact { prenom?: string; nom?: string; tel?: string; email?: string; adresse?: string }
@@ -65,7 +67,7 @@ function waPhone(raw: string): string {
   return d;
 }
 
-export default function SuiviCessionsTab({ animaux, uid, myUid, activeProfileId, onLocalUpdate }: Props) {
+export default function SuiviCessionsTab({ animaux, uid, myUid, activeProfileId, onLocalUpdate, voeuxAnimalId }: Props) {
   const senderUid = myUid ?? uid;
   const [q, setQ] = useState('');
   const [statutFiltre, setStatutFiltre] = useState<StatutFiltre>('a_suivre');
@@ -253,6 +255,17 @@ export default function SuiviCessionsTab({ animaux, uid, myUid, activeProfileId,
   /// Application, WhatsApp, Email. Fonctionne même sans compte PetsMatch (les
   /// coordonnées viennent du contrat / de la fiche cession / de la correction
   /// manuelle, cf. [[project_cession_sterilisation]]).
+  // Ouverture depuis la notification d'anniversaire : une seule fois, dès que l'animal est chargé.
+  const voeuxOuverts = useRef(false);
+  useEffect(() => {
+    if (!voeuxAnimalId || voeuxOuverts.current) return;
+    const a = animaux.find(x => String(x.id) === String(voeuxAnimalId));
+    if (!a) return;
+    voeuxOuverts.current = true;
+    void openVoeux(a);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voeuxAnimalId, animaux]);
+
   async function openVoeux(a: AnimalLite) {
     setBusy(a.id);
     try {
