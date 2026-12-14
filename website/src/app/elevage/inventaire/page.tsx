@@ -105,7 +105,22 @@ function pluralUnite(unite: string, qty: number): string {
 export default function InventairePage() {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
-  const { id: profileId, loaded: profileLoaded } = useActiveProfileState();
+  const { id: profilActif, loaded: profilCharge } = useActiveProfileState();
+  // Employé venu de « Mes employeurs » (?employeur=uid&profil=id) : inventaire
+  // de l'ÉLEVAGE (son compte et son profil), jamais celui de l'employé —
+  // sinon les articles créés lui sont rattachés et l'élevage ne les voit pas.
+  const [employeur, setEmployeur] = useState<{ uid: string; pid: string | null } | null>(null);
+  const [employeurLu, setEmployeurLu] = useState(false);
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    const u = p.get('employeur');
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (u) setEmployeur({ uid: u, pid: p.get('profil') });
+    setEmployeurLu(true);
+  }, []);
+  const profileId = employeur ? employeur.pid : profilActif;
+  const profileLoaded = profilCharge && employeurLu;
+  const ownerUid = employeur?.uid ?? user?.uid ?? '';
 
   const [items,      setItems]      = useState<Item[]>([]);
   const [loading,    setLoading]    = useState(true);
@@ -170,12 +185,12 @@ export default function InventairePage() {
     if (pid) {
       q = q.eq('eleveur_profile_id', pid) as typeof q;
     } else {
-      q = q.eq('uid_eleveur', user.uid) as typeof q;
+      q = q.eq('uid_eleveur', ownerUid) as typeof q;
     }
     const { data } = await q;
     setItems((data ?? []) as Item[]);
     setLoading(false);
-  }, [user, profileId, profileLoaded]);
+  }, [user, profileId, profileLoaded, ownerUid]);
 
   useEffect(() => { loadItems(); }, [loadItems]);
 
@@ -245,8 +260,8 @@ export default function InventairePage() {
 
     const pid = profileId || null;
     await supabase.from('inventaire_mouvements').insert({
-      item_id: item.id, uid_eleveur: user.uid, uid_auteur: user.uid,
-      ...(pid ? { eleveur_profile_id: pid, auteur_profile_id: pid } : {}),
+      item_id: item.id, uid_eleveur: ownerUid, uid_auteur: user.uid,
+      ...(pid ? { eleveur_profile_id: pid } : {}), ...(profilActif ? { auteur_profile_id: profilActif } : {}),
       type, quantite: qte, note: note || null,
       // Registre des stupéfiants : stock restant après le mouvement.
       ...(item.stupefiant ? { stock_apres: newQte } : {}),
@@ -259,14 +274,14 @@ export default function InventairePage() {
     if (type === 'consommation' && item.alerte_active && item.quantite_alerte !== null
         && newQte <= item.quantite_alerte) {
       await supabase.from('notifications').insert({
-        uid: user.uid, type: 'inventaire_alerte',
+        uid: ownerUid, type: 'inventaire_alerte',
         title: `⚠️ Stock bas : ${item.nom}`,
         body: `Il ne reste que ${newQte} ${pluralUnite(item.unite, newQte)} de ${item.nom}.`,
         ...(pid ? { profile_id: pid } : {}),
         data: { itemId: item.id },
         read: false,
       });
-      await createCommandeTask(item.nom, user.uid, pid);
+      await createCommandeTask(item.nom, ownerUid, pid);
     }
 
     loadItems();
@@ -571,7 +586,7 @@ export default function InventairePage() {
       {showForm && (
         <ItemFormModal
           item={editItem}
-          uid={user!.uid}
+          uid={ownerUid}
           profileId={profileId || null}
           veto={veto}
           onClose={() => { setShowForm(false); setEditItem(null); }}

@@ -693,7 +693,7 @@ export default function MesEmployeursPage() {
                                 <p className="text-xs text-gray-400 mt-0.5">{item.categorie} · {item.quantite} {item.unite}</p>
                               </div>
                               {emp.perms.includes('write_inventaire') && (
-                                <Link href={`/elevage/inventaire`}
+                                <Link href={`/elevage/inventaire?employeur=${encodeURIComponent(emp.uid)}${emp.eleveur_profile_id ? `&profil=${emp.eleveur_profile_id}` : ''}`}
                                   className="text-xs text-[#0C5C6C] font-semibold hover:underline flex-shrink-0">
                                   Gérer →
                                 </Link>
