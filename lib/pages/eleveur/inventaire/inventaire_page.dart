@@ -123,6 +123,14 @@ class _InventairePageState extends State<InventairePage> {
     try {
       if (widget.eleveurProfileIdOverride != null) {
         _profileId = widget.eleveurProfileIdOverride;
+      } else if (widget.eleveurUidOverride != null && widget.eleveurUidOverride != _uid) {
+        // Employé dont la fiche n'a pas le profil de l'employeur : le profil
+        // pro de l'employeur (jamais le profil de l'employé, sinon les articles
+        // créés lui sont rattachés et l'élevage ne les voit pas).
+        final pros = List<Map<String, dynamic>>.from(await _supa.from('user_profiles')
+            .select('id, profile_type, is_main').eq('uid', widget.eleveurUidOverride!).neq('profile_type', 'particulier'));
+        pros.sort((x, y) => (x['profile_type'] == 'eleveur' ? 0 : 1).compareTo(y['profile_type'] == 'eleveur' ? 0 : 1));
+        _profileId = pros.isNotEmpty ? pros.first['id']?.toString() : null;
       } else {
         // Profil actuellement actif (peut différer du profil "is_main" —
         // sinon un utilisateur multi-profil basculé sur son profil
