@@ -57,7 +57,10 @@ export async function preparerPorteeDepuisGestation(gestationId: string): Promis
 
   // Saillies du cycle : celle d'où vient la gestation (id « <saillie>_gest »)
   // et toutes celles de la femelle autour de la conception (± 21 jours).
-  const conception = new Date(t(g.date) || naissance);
+  // Conception : date de la gestation, sinon naissance moins la durée de gestation de l'espèce.
+  const DUREE: Record<string, number> = { chien: 63, chat: 65, furet: 42, lapin: 31, cheval: 340, ane: 365, ovin: 150, caprin: 150, porcin: 114 };
+  const conception = t(g.date) ? new Date(t(g.date))
+    : new Date(new Date(naissance).getTime() - (DUREE[t(mere.espece)] ?? 63) * 86400000);
   const { data: ss } = await supabase.from('saillies').select('*').eq('animal_id', t(g.animal_id));
   const source = gestationId.endsWith('_gest') ? gestationId.slice(0, -5) : '';
   const duCycle = ((ss ?? []) as Record<string, unknown>[]).filter(s =>
@@ -66,7 +69,8 @@ export async function preparerPorteeDepuisGestation(gestationId: string): Promis
   // Mâles distincts (fiche, sinon nom saisi).
   const males = new Map<string, { id: string; nom: string; puce: string }>();
   for (const s of duCycle) {
-    const id = t(s.male_id);
+    // Mâle : fiche (male_id, sinon partenaire_animal_id), sinon nom / puce saisis.
+    const id = t(s.male_id) || t(s.partenaire_animal_id);
     const nom = t(s.male_name) || t(s.nom_partenaire);
     const cle = id ? `id:${id}` : `nom:${nom.toLowerCase()}`;
     if (cle === 'nom:') continue;
@@ -76,9 +80,23 @@ export async function preparerPorteeDepuisGestation(gestationId: string): Promis
   let pere: AnimalParent | null = null;
   let pereNom = '', perePuce = '';
   const noms = [...males.values()].map(m => m.nom || 'mâle inconnu');
+  // Mâle sans fiche liée : retrouvé parmi les animaux de l'élevage par la puce, sinon le nom.
+  const norm = (v: unknown) => t(v).replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  let malesElevage: AnimalParent[] | null = null;
+  const retrouver = async (m: { nom: string; puce: string }): Promise<AnimalParent | null> => {
+    if (!m.nom && !m.puce) return null;
+    if (malesElevage === null) {
+      const { data } = await supabase.from('animaux').select(SEL).eq('uid_eleveur', t(mere.uid_eleveur)).neq('id', t(mere.id)).limit(2000);
+      malesElevage = ((data ?? []) as AnimalParent[]).filter(a => !t(a.sexe) || t(a.sexe).toLowerCase().startsWith('m'));
+    }
+    return (m.puce.length >= 6 ? malesElevage.find(a => norm(a.identification) === norm(m.puce)) : undefined)
+      ?? (m.nom ? malesElevage.find(a => t(a.nom).toLowerCase() === m.nom.toLowerCase() || t(a.nom_pedigree).toLowerCase() === m.nom.toLowerCase()) : undefined)
+      ?? null;
+  };
   if (males.size === 1) {
     const m = [...males.values()][0];
     if (m.id) pere = ((await supabase.from('animaux').select(SEL).eq('id', m.id).maybeSingle()).data as AnimalParent | null) ?? null;
+    if (!pere) pere = await retrouver(m);
     if (!pere) { pereNom = m.nom; perePuce = m.puce; }
   }
 
@@ -89,12 +107,13 @@ export async function preparerPorteeDepuisGestation(gestationId: string): Promis
   if (pere) racesPere.push(t(pere.race));
   else if (males.size > 1) {
     for (const m of males.values()) {
-      if (!m.id) { racesPere.push(''); continue; }
-      const { data: a } = await supabase.from('animaux').select('race').eq('id', m.id).maybeSingle();
+      const a = m.id ? ((await supabase.from('animaux').select(SEL).eq('id', m.id).maybeSingle()).data as AnimalParent | null) : await retrouver(m);
       racesPere.push(t(a?.race));
     }
   }
-  const memeRace = !!raceMere && racesPere.length > 0 && racesPere.every(r => r.toLowerCase() === raceMere.toLowerCase());
+  // Comparaison sans casse, accents ni espaces superflus (« Pomsky » = « POMSKY »).
+  const cmp = (r: string) => r.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const memeRace = !!raceMere && racesPere.length > 0 && racesPere.every(r => !!r && cmp(r) === cmp(raceMere));
   const alerteRace = memeRace ? null
     : racesPere.length === 0 || racesPere.includes('')
       ? "Race à préciser : la race du père n'est pas connue."

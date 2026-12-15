@@ -69,7 +69,10 @@ Future<PorteeDepuisGestation?> preparerPorteeDepuisGestation(String gestationId)
 
   // Saillies du cycle : celle d'où vient la gestation (id « <saillie>_gest »)
   // et toutes celles de la femelle autour de la conception (± 21 jours).
-  final conception = DateTime.tryParse(_t(g['date'])) ?? naissance;
+  // Conception : date de la gestation, sinon naissance moins la durée de gestation de l'espèce.
+  const duree = {'chien': 63, 'chat': 65, 'furet': 42, 'lapin': 31, 'cheval': 340, 'ane': 365, 'ovin': 150, 'caprin': 150, 'porcin': 114};
+  final conception = DateTime.tryParse(_t(g['date'])) ??
+      naissance.subtract(Duration(days: duree[_t(mere['espece'])] ?? 63));
   final saillies = List<Map<String, dynamic>>.from(
       await supa.from('saillies').select().eq('animal_id', _t(g['animal_id'])) as List);
   final source = gestationId.endsWith('_gest') ? gestationId.substring(0, gestationId.length - 5) : '';
@@ -80,7 +83,8 @@ Future<PorteeDepuisGestation?> preparerPorteeDepuisGestation(String gestationId)
   // Mâles distincts (fiche, sinon nom saisi).
   final males = <String, Map<String, dynamic>>{};
   for (final s in duCycle) {
-    final id = _t(s['male_id']);
+    // Mâle : fiche (male_id, sinon partenaire_animal_id), sinon nom / puce saisis.
+    final id = _t(s['male_id']).isNotEmpty ? _t(s['male_id']) : _t(s['partenaire_animal_id']);
     final nom = _t(s['male_name']).isNotEmpty ? _t(s['male_name']) : _t(s['nom_partenaire']);
     final cle = id.isNotEmpty ? 'id:$id' : 'nom:${nom.toLowerCase()}';
     if (cle == 'nom:') continue;
@@ -90,11 +94,29 @@ Future<PorteeDepuisGestation?> preparerPorteeDepuisGestation(String gestationId)
   Map<String, dynamic>? pere;
   var pereNom = '', perePuce = '';
   final noms = [for (final m in males.values) _t(m['nom']).isEmpty ? 'mâle inconnu' : _t(m['nom'])];
+  // Mâle sans fiche liée : retrouvé parmi les animaux de l'élevage par la puce, sinon le nom.
+  String norm(Object? v) => _t(v).replaceAll(RegExp(r'[^0-9A-Za-z]'), '').toUpperCase();
+  List<Map<String, dynamic>>? malesElevage;
+  Future<Map<String, dynamic>?> retrouver(Map<String, dynamic> m) async {
+    final nom = _t(m['nom']).toLowerCase(), puce = _t(m['puce']);
+    if (nom.isEmpty && puce.isEmpty) return null;
+    malesElevage ??= [
+      for (final a in await supa.from('animaux').select(_selAnimal).eq('uid_eleveur', _t(mere['uid_eleveur'])).neq('id', _t(mere['id'])).limit(2000) as List)
+        if (_t(a['sexe']).isEmpty || _t(a['sexe']).toLowerCase().startsWith('m')) Map<String, dynamic>.from(a),
+    ];
+    if (puce.length >= 6) {
+      final p = malesElevage!.where((a) => norm(a['identification']) == norm(puce)).firstOrNull;
+      if (p != null) return p;
+    }
+    if (nom.isEmpty) return null;
+    return malesElevage!.where((a) => _t(a['nom']).toLowerCase() == nom || _t(a['nom_pedigree']).toLowerCase() == nom).firstOrNull;
+  }
   if (males.length == 1) {
     final m = males.values.first;
     if (_t(m['id']).isNotEmpty) {
       pere = await supa.from('animaux').select(_selAnimal).eq('id', _t(m['id'])).maybeSingle();
     }
+    pere ??= await retrouver(m);
     if (pere == null) { pereNom = _t(m['nom']); perePuce = _t(m['puce']); }
   }
 
@@ -106,13 +128,21 @@ Future<PorteeDepuisGestation?> preparerPorteeDepuisGestation(String gestationId)
     racesPere.add(_t(pere['race']));
   } else if (males.length > 1) {
     for (final m in males.values) {
-      if (_t(m['id']).isEmpty) { racesPere.add(''); continue; }
-      final a = await supa.from('animaux').select('race').eq('id', _t(m['id'])).maybeSingle();
+      final a = _t(m['id']).isNotEmpty
+          ? await supa.from('animaux').select(_selAnimal).eq('id', _t(m['id'])).maybeSingle()
+          : await retrouver(m);
       racesPere.add(_t(a?['race']));
     }
   }
+  // Comparaison sans casse, accents ni espaces superflus (« Pomsky » = « POMSKY »).
+  String cmp(String r) {
+    var x = r.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    const a = 'àâäéèêëîïôöùûüç', b = 'aaaeeeeiioouuuc';
+    for (var i = 0; i < a.length; i++) { x = x.replaceAll(a[i], b[i]); }
+    return x;
+  }
   final memeRace = raceMere.isNotEmpty && racesPere.isNotEmpty &&
-      racesPere.every((r) => r.toLowerCase() == raceMere.toLowerCase());
+      racesPere.every((r) => r.isNotEmpty && cmp(r) == cmp(raceMere));
   String? alerte;
   if (!memeRace) {
     alerte = racesPere.isEmpty || racesPere.contains('')
