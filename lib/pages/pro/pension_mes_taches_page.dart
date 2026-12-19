@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:PetsMatch/utils/intervenants.dart';
 import 'package:PetsMatch/main.dart';
 
 /// "Mes tâches" pour la pension — liste simple des tâches assignées au
@@ -41,7 +42,7 @@ class _PensionMesTachesPageState extends State<PensionMesTachesPage> {
     try {
       final pid = User_Info.activeProfileId;
       var q = _supa.from('taches_elevage').select().eq('profil_source', 'pension');
-      q = pid.isNotEmpty ? q.eq('assigne_profile_id', pid) : q.eq('assigne_a', _uid);
+      q = q.or(filtreIntervenant(uid: _uid, profileId: pid.isNotEmpty ? pid : null));
       final rows = await q.order('date', ascending: true);
       if (mounted) {
         setState(() {
@@ -132,7 +133,8 @@ class _PensionMesTachesPageState extends State<PensionMesTachesPage> {
     final notesCtrl = TextEditingController();
     DateTime date = DateTime.now();
     String? animalId;
-    var assignee = _equipe.isNotEmpty ? _equipe.first : null;
+    // Intervenants (uids) : moi par défaut.
+    var intervenants = <String>[if (_equipe.isNotEmpty) _equipe.first.uid];
     bool saving = false;
     String? error;
 
@@ -209,20 +211,16 @@ class _PensionMesTachesPageState extends State<PensionMesTachesPage> {
               ],
               if (_equipe.length > 1) ...[
                 const SizedBox(height: 10),
-                DropdownButtonFormField<({String uid, String? profileId, String nom})>(
-                  initialValue: assignee,
-                  isExpanded: true,
+                ChampIntervenants(
+                  personnes: [for (final e in _equipe) {'uid': e.uid, 'nom': e.nom}],
+                  selection: intervenants,
+                  onChanged: (l) => setModal(() => intervenants = l),
                   decoration: InputDecoration(
-                    labelText: 'Assignée à',
+                    labelText: 'Intervenants',
                     labelStyle: const TextStyle(fontFamily: 'Galey'),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   ),
-                  style: const TextStyle(fontFamily: 'Galey', fontSize: 14, color: Color(0xFF1F2A2E)),
-                  items: [
-                    for (final e in _equipe) DropdownMenuItem(value: e, child: Text(e.nom)),
-                  ],
-                  onChanged: (v) => setModal(() => assignee = v),
                 ),
               ],
               const SizedBox(height: 10),
@@ -258,8 +256,7 @@ class _PensionMesTachesPageState extends State<PensionMesTachesPage> {
                       animalNom: animalId != null
                           ? _pensionnaires.firstWhere((p) => p['id'] == animalId)['animal_nom'] as String?
                           : null,
-                      assigneUid: assignee?.uid,
-                      assigneProfileId: assignee?.profileId,
+                      intervenants: intervenants,
                       notes: notesCtrl.text.trim(),
                     );
                     if (ok && ctx.mounted) Navigator.pop(ctx);
@@ -290,15 +287,19 @@ class _PensionMesTachesPageState extends State<PensionMesTachesPage> {
     required DateTime date,
     String? animalId,
     String? animalNom,
-    String? assigneUid,
-    String? assigneProfileId,
+    required List<String> intervenants,
     required String notes,
   }) async {
     final uid = _uid;
     if (uid.isEmpty) return false;
     final pid = User_Info.activeProfileId;
+    // Aucun choix : la tâche est pour moi. Profils connus de l'équipe.
+    final uids = intervenants.isEmpty ? [uid] : intervenants;
+    final profils = <String, String>{
+      for (final e in _equipe) if (e.profileId != null) e.uid: e.profileId!,
+    };
     try {
-      await _supa.from('taches_elevage').insert({
+      final cree = await _supa.from('taches_elevage').insert({
         'uid_eleveur':    uid,
         'titre':          titre,
         'date':           DateFormat('yyyy-MM-dd').format(date),
@@ -308,10 +309,13 @@ class _PensionMesTachesPageState extends State<PensionMesTachesPage> {
         if (pid.isNotEmpty) 'profile_id': pid,
         'animal_id':      animalId,
         'animal_nom':     animalNom,
-        'assigne_a':      assigneUid ?? uid,
-        if (assigneProfileId != null) 'assigne_profile_id': assigneProfileId,
+        // Une seule tâche pour tous les intervenants.
+        ...champsIntervenants(uids, profils),
         if (notes.isNotEmpty) 'notes': notes,
-      });
+      }).select('id').single();
+      await notifierIntervenants(uids: uids, profils: profils, moi: uid,
+          titre: 'Nouvelle tâche assignée', corps: 'Votre pension vous a assigné : $titre',
+          data: {'tacheId': cree['id']});
       await _load();
       return true;
     } catch (_) {

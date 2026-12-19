@@ -3,6 +3,8 @@
 // validations, quotas et autorisations propres à chaque type inchangés).
 
 import 'package:flutter/material.dart';
+import 'package:PetsMatch/pages/annonces/collectes/carte_collecte.dart' show kViolet, kVioletClair;
+import 'package:PetsMatch/pages/annonces/collectes/creer_collecte_page.dart';
 import 'package:PetsMatch/pages/association/post/create_annonce_asso_page.dart';
 import 'package:PetsMatch/pages/eleveur/post/create_annonce_page.dart';
 import 'package:PetsMatch/pages/particulier/create_annonce_cheval_page.dart';
@@ -60,6 +62,18 @@ class PublierAnnoncePage extends StatelessWidget {
             detail: 'Paniers, grilles de chenil, parcs, caisses de transport, équipements de mise bas… Jamais d\'animal.',
             onTap: () => ouvrir(const CreateAnnonceObjetPage()),
           ),
+          // Appels aux dons : associations seulement (publication réservée aux associations vérifiées).
+          if (animaux == 'association') ...[
+            const SizedBox(height: 12),
+            _Choix(
+              icon: Icons.volunteer_activism_outlined,
+              titre: 'Collectes & solidarité',
+              detail: 'Lancez un appel aux dons financiers ou matériels pour soutenir votre association.',
+              accent: kViolet,
+              fondIcone: kVioletClair,
+              onTap: () => ouvrir(const CreerCollectePage()),
+            ),
+          ],
         ],
       ),
     );
@@ -71,7 +85,10 @@ class _Choix extends StatelessWidget {
   final String titre;
   final String detail;
   final VoidCallback? onTap;
-  const _Choix({required this.icon, required this.titre, required this.detail, this.onTap});
+  /// Couleur de l'icône et du cadre (Collectes & solidarité).
+  final Color? accent;
+  final Color? fondIcone;
+  const _Choix({required this.icon, required this.titre, required this.detail, this.onTap, this.accent, this.fondIcone});
 
   @override
   Widget build(BuildContext context) {
@@ -85,12 +102,12 @@ class _Choix extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: kDashBorder), boxShadow: kDashOmbre),
+              border: Border.all(color: accent?.withValues(alpha: 0.45) ?? kDashBorder), boxShadow: kDashOmbre),
           child: Row(children: [
             Container(
               width: 44, height: 44,
-              decoration: BoxDecoration(color: actif ? const Color(0xFFE8F4F6) : Colors.grey.shade100, shape: BoxShape.circle),
-              child: Icon(icon, size: 22, color: actif ? kDashTeal : Colors.grey.shade400),
+              decoration: BoxDecoration(color: actif ? (fondIcone ?? const Color(0xFFE8F4F6)) : Colors.grey.shade100, shape: BoxShape.circle),
+              child: Icon(icon, size: 22, color: actif ? (accent ?? kDashTeal) : Colors.grey.shade400),
             ),
             const SizedBox(width: 14),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

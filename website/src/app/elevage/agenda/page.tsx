@@ -12,6 +12,8 @@ import { basculerRoutine, basculerTacheManuelle } from '@/lib/valider-tache';
 import { useSoinDepuisTache } from '@/components/animaux/SoinDepuisTache';
 import { AddTacheModal, loadMembres, type AnimalOption, type MembreOption } from '@/components/agenda/AddTacheModal';
 import { NouveauRdvVetoModal, ValiderRdvVetoModal } from '@/components/agenda/RdvVetoModals';
+import ChampIntervenants from '@/components/agenda/ChampIntervenants';
+import { champsIntervenants, intervenantsDe, notifierIntervenants, profilsIntervenants } from '@/lib/intervenants';
 
 function displayNameFromProfile(
   data: { firstname?: string | null; lastname?: string | null; nom?: string | null; profile_type?: string | null } | null | undefined,
@@ -201,31 +203,32 @@ function EditTacheModal({ tache, employes, currentUid, onClose, onSaved }: {
   const [titre, setTitre]     = useState(tache.titre);
   const [heure, setHeure]     = useState(tache.heure ?? '');
   const [notes, setNotes]     = useState(tache.notes ?? '');
-  const prevAssigne           = tache.assigne_a ?? (tache.assignes_a?.[0] ?? null);
-  const [assignedTo, setAssignedTo] = useState(prevAssigne ?? '');
+  const avant = intervenantsDe(tache);
+  const [intervenants, setIntervenants] = useState<string[]>(avant);
   const [saving, setSaving]   = useState(false);
 
   async function save() {
     if (!titre.trim()) return;
     setSaving(true);
-    const newAssigne = assignedTo || null;
+    const profils = await profilsIntervenants(intervenants);
+    // Une seule tâche : ajout / retrait d'intervenants, heure et consignes
+    // partagées par tous.
     await supabase.from('taches_elevage').update({
       titre: titre.trim(), heure: heure || null, notes: notes.trim() || null,
-      assigne_a: newAssigne, assignes_a: newAssigne ? [newAssigne] : null,
+      ...champsIntervenants(intervenants, profils),
     }).eq('id', tache.id);
-    if (newAssigne && newAssigne !== prevAssigne) {
-      try {
-        const nomEleveur = await resolveDisplayName(currentUid, 'Votre éleveur');
-        const employeProfileId = await resolveParticulierProfileId(newAssigne);
-        await supabase.from('notifications').insert({
-          uid: newAssigne, type: 'tache_assignee',
-          title: 'Tâche assignée 📋',
-          body: `${nomEleveur} vous a assigné : ${titre.trim()}`,
-          data: { tacheId: tache.id }, read: false,
-          ...(employeProfileId ? { profile_id: employeProfileId } : {}),
-        });
-      } catch (_) {}
-    }
+    try {
+      const nomEleveur = await resolveDisplayName(currentUid, 'Votre éleveur');
+      const data = { tacheId: tache.id };
+      await notifierIntervenants({ uids: intervenants.filter(u => !avant.includes(u)), profils, moi: currentUid,
+        titre: 'Tâche assignée', corps: `${nomEleveur} vous a assigné : ${titre.trim()}`, data });
+      // Heure ou consignes changées : les intervenants déjà prévus sont prévenus.
+      const modifiee = (tache.heure ?? '').slice(0, 5) !== heure.slice(0, 5) || (tache.notes ?? '') !== notes.trim() || tache.titre !== titre.trim();
+      if (modifiee) {
+        await notifierIntervenants({ uids: intervenants.filter(u => avant.includes(u)), profils, moi: currentUid,
+          titre: 'Tâche modifiée', corps: `${titre.trim()} : heure ou consignes mises à jour${heure ? ` (${heure.slice(0, 5)})` : ''}.`, data });
+      }
+    } catch (_) {}
     setSaving(false);
     onSaved();
   }
@@ -258,14 +261,8 @@ function EditTacheModal({ tache, employes, currentUid, onClose, onSaved }: {
           </div>
           {employes.length > 0 && (
             <div>
-              <label className="text-xs font-semibold text-gray-500 mb-1 block">Attribuer à</label>
-              <select
-                className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400 bg-white"
-                value={assignedTo} onChange={e => setAssignedTo(e.target.value)}
-              >
-                <option value="">— Personne —</option>
-                {employes.map(e => <option key={e.uid} value={e.uid}>{e.nom}</option>)}
-              </select>
+              <label className="text-xs font-semibold text-gray-500 mb-1 block">Intervenants</label>
+              <ChampIntervenants personnes={employes} selection={intervenants} onChange={setIntervenants} />
             </div>
           )}
         </div>
@@ -395,14 +392,13 @@ function AttributionModal({ tache, employes, currentUid, onClose, onSaved }: {
 
   async function save() {
     setSaving(true);
-    const arr = [...selected];
+    // Ordre de la liste (le premier reste l'intervenant principal).
+    const arr = [...employes.map(e => e.uid).filter(u => selected.has(u)), ...[...selected].filter(u => !employes.some(e => e.uid === u))];
     const prevUids = new Set(existing);
     const newlyAssigned = arr.filter(uid => !prevUids.has(uid));
 
-    await supabase.from('taches_elevage').update({
-      assignes_a: arr,
-      assigne_a: arr[0] ?? null,
-    }).eq('id', tache.id);
+    const profils = await profilsIntervenants(arr);
+    await supabase.from('taches_elevage').update(champsIntervenants(arr, profils)).eq('id', tache.id);
 
     // Notifier chaque nouvel assigné
     if (newlyAssigned.length > 0) {
@@ -413,7 +409,7 @@ function AttributionModal({ tache, employes, currentUid, onClose, onSaved }: {
           return supabase.from('notifications').insert({
             uid,
             type:  'tache_assignee',
-            title: 'Nouvelle tâche assignée 📋',
+            title: 'Nouvelle tâche assignée',
             body:  `${nomEleveur} vous a assigné : ${tache.titre}`,
             data:  { tacheId: tache.id },
             read:  false,
@@ -433,7 +429,7 @@ function AttributionModal({ tache, employes, currentUid, onClose, onSaved }: {
       <div className="bg-white rounded-2xl w-full max-w-sm flex flex-col shadow-xl">
         <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b">
           <div>
-            <p className="font-bold text-gray-800 text-sm">Attribuer à des employés</p>
+            <p className="font-bold text-gray-800 text-sm">Intervenants</p>
             <p className="text-xs text-gray-400 mt-0.5 truncate max-w-[220px]">{tache.titre}</p>
           </div>
           <button onClick={onClose} className="text-gray-400 text-2xl leading-none">×</button>
@@ -476,7 +472,7 @@ function AttributionModal({ tache, employes, currentUid, onClose, onSaved }: {
           </button>
           <button onClick={save} disabled={saving}
             className="flex-1 py-2.5 bg-teal-600 text-white rounded-xl text-sm font-semibold hover:bg-teal-700 disabled:opacity-60">
-            {saving ? 'Enregistrement…' : 'Confirmer'}
+            {saving ? 'Enregistrement…' : selected.size === 0 ? 'Valider (aucun)' : `Valider la sélection (${selected.size})`}
           </button>
         </div>
       </div>
@@ -1887,6 +1883,7 @@ export default function AgendaElevagePage() {
           profileId={activeProfileId}
           jour={selectedDate}
           profilSource={profilSource === 'association' ? 'association' : 'eleveur'}
+          personnes={employes}
           onClose={() => setShowRdvVeto(false)}
           onSaved={() => { setShowRdvVeto(false); load(); loadMonth(); }}
         />

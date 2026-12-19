@@ -65,7 +65,7 @@ interface Stats {
 
 interface Signalement {
   id: string; reporter_uid: string;
-  target_type: 'user' | 'annonce' | 'profil_pro' | 'balade_ludique' | 'groupe_post' | 'lieu' | 'lieu_avis';
+  target_type: 'user' | 'annonce' | 'profil_pro' | 'balade_ludique' | 'groupe_post' | 'lieu' | 'lieu_avis' | 'collecte';
   target_id: string; raison: string; description?: string; groupe_id?: string | null;
   statut: 'en_attente' | 'traite' | 'rejete';
   admin_note?: string; created_at: string; handled_at?: string; handled_by?: string;
@@ -191,6 +191,7 @@ const RAISON_LABELS: Record<string, string> = {
 const TARGET_LABELS: Record<string, string> = {
   user: 'Utilisateur', annonce: 'Annonce', profil_pro: 'Profil pro', balade_ludique: 'Balade ludique',
   groupe_post: 'Publication de groupe', lieu: 'Lieu pet-friendly', lieu_avis: 'Avis sur un lieu',
+  collecte: 'Collecte & solidarité',
 };
 
 /** Contexte d'un signalement (api/admin/moderation?type=signalements_contexte). */
@@ -286,7 +287,7 @@ function PanneauSanction({ sig, ctx, onFait }: { sig: Signalement; ctx?: SigCont
       {peutSupprimer && (
         <label className="flex items-center gap-2.5 text-sm font-semibold text-[#1F2A2E] cursor-pointer">
           <input type="checkbox" checked={supprimerContenu} onChange={e => setSupprimer(e.target.checked)} className="w-4 h-4 accent-[#B42318]" />
-          {sig.target_type === 'lieu' ? 'Masquer la fiche du lieu' : sig.target_type === 'lieu_avis' ? "Masquer l'avis" : `Supprimer ${sig.target_type === 'groupe_post' ? 'la publication' : sig.target_type === 'annonce' ? 'l\'annonce' : 'la balade'}`}
+          {sig.target_type === 'lieu' ? 'Masquer la fiche du lieu' : sig.target_type === 'lieu_avis' ? "Masquer l'avis" : sig.target_type === 'collecte' ? 'Masquer la collecte' : `Supprimer ${sig.target_type === 'groupe_post' ? 'la publication' : sig.target_type === 'annonce' ? 'l\'annonce' : 'la balade'}`}
         </label>
       )}
       <div className="space-y-2">
@@ -1954,6 +1955,13 @@ export default function AdminPage() {
                             onClick={e => e.stopPropagation()}
                             className="text-xs text-[#0C5C6C] hover:underline">
                             Voir l'annonce ↗
+                          </Link>
+                        )}
+                        {sig.target_type === 'collecte' && (
+                          <Link href={`/annonces/collectes/${sig.target_id}`} target="_blank"
+                            onClick={e => e.stopPropagation()}
+                            className="text-xs text-[#0C5C6C] hover:underline">
+                            Voir la collecte ↗
                           </Link>
                         )}
                         {sig.target_type === 'balade_ludique' && (

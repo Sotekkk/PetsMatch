@@ -9,6 +9,8 @@ import { AddTacheModal, loadMembres, type MembreOption } from '@/components/agen
 import { useActiveProfileState } from '@/hooks/useActiveProfile';
 import { PERMS_ACTIONS_PENSION, completerPermsPension } from '@/lib/permissions-pension';
 import AddEmployeModal from '@/components/pro/AddEmployeModal';
+import { champsIntervenants, intervenantsDe, notifierIntervenants, profilsIntervenants } from '@/lib/intervenants';
+import ChampIntervenants from '@/components/agenda/ChampIntervenants';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -18,6 +20,7 @@ interface TacheManuelle {
   date: string;
   statut: string;
   assigne_a?: string | null;
+  assignes_a?: string[] | null;
   notes?: string | null;
   animal_nom?: string | null;
   assigne_nom?: string;
@@ -258,7 +261,7 @@ export default function EmployesPage() {
       }
 
       // Tâches manuelles
-      let tmQ = supabase.from('taches_elevage').select('id,titre,date,statut,assigne_a,notes,animal_nom').order('date');
+      let tmQ = supabase.from('taches_elevage').select('id,titre,date,statut,assigne_a,assignes_a,notes,animal_nom').order('date');
       if (profileId) {
         tmQ = tmQ.eq('eleveur_profile_id', profileId) as typeof tmQ;
       } else {
@@ -267,7 +270,8 @@ export default function EmployesPage() {
       const { data: tm } = await tmQ;
       const tachesResolved = (tm ?? []).map(t => ({
         ...t,
-        assigne_nom: t.assigne_a ? (uidToNom[t.assigne_a] ?? 'Employé') : undefined,
+        // Plusieurs intervenants : tous les noms.
+        assigne_nom: intervenantsDe(t).length ? intervenantsDe(t).map(u => uidToNom[u] ?? 'Employé').join(', ') : undefined,
       })) as TacheManuelle[];
       setTachesM(tachesResolved);
 
@@ -502,7 +506,7 @@ export default function EmployesPage() {
   // propres protocoles (auto-attribuées).
   if (filterEmployeeUid) {
     groupesAffichees = groupesAffichees.filter(g => g.items.some(t => t.assigned_to === filterEmployeeUid));
-    tachesMFiltrees = tachesMFiltrees.filter(t => t.assigne_a === filterEmployeeUid);
+    tachesMFiltrees = tachesMFiltrees.filter(t => intervenantsDe(t).includes(filterEmployeeUid));
   }
 
   // Regrouper par date pour les sections
@@ -1271,31 +1275,43 @@ function TacheManuelleModal({
 }) {
   const [titre, setTitre] = useState(tache?.titre ?? '');
   const [date, setDate] = useState(tache?.date?.slice(0, 10) ?? new Date().toISOString().slice(0, 10));
-  const [assigneA, setAssigneA] = useState(tache?.assigne_a ?? '');
+  const avant = tache ? intervenantsDe(tache) : [];
+  const [intervenants, setIntervenants] = useState<string[]>(avant);
   const [notes, setNotes] = useState(tache?.notes ?? '');
   const [saving, setSaving] = useState(false);
+  const personnes = employes.filter(e => e.uid_employe).map(e => ({ uid: e.uid_employe, nom: e.nom }));
 
   async function save() {
     if (!titre.trim()) return;
     setSaving(true);
     try {
+      // Profils connus des employés, sinon profil particulier.
+      const profils = await profilsIntervenants(intervenants);
+      for (const e of employes) if (e.employeProfileId && intervenants.includes(e.uid_employe)) profils[e.uid_employe] = e.employeProfileId;
+      let tacheId = tache?.id;
       if (tache) {
         await supabase.from('taches_elevage').update({
           titre: titre.trim(),
           date,
-          assigne_a: assigneA || null,
+          // Ajout / retrait d'intervenants sur la même tâche.
+          ...champsIntervenants(intervenants, profils),
           notes: notes.trim() || null,
         }).eq('id', tache.id);
       } else {
-        await supabase.from('taches_elevage').insert({
+        const { data } = await supabase.from('taches_elevage').insert({
           titre: titre.trim(),
           date,
           uid_eleveur: uid,
           ...(profileId ? { eleveur_profile_id: profileId } : {}),
-          assigne_a: assigneA || null,
+          ...champsIntervenants(intervenants, profils),
           notes: notes.trim() || null,
           statut: 'a_faire',
-        });
+        }).select('id').single();
+        tacheId = (data as { id: string } | null)?.id;
+      }
+      if (tacheId) {
+        await notifierIntervenants({ uids: intervenants.filter(u => !avant.includes(u)), profils, moi: uid,
+          titre: 'Nouvelle tâche assignée', corps: `Vous intervenez sur : ${titre.trim()}`, data: { tacheId } }).catch(() => {});
       }
       onClose();
     } finally {
@@ -1327,14 +1343,8 @@ function TacheManuelleModal({
               className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600 bg-white" />
           </div>
           <div>
-            <label className="text-xs font-semibold text-gray-500 block mb-1.5">Attribuer à</label>
-            <select value={assigneA} onChange={e => setAssigneA(e.target.value)}
-              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600 bg-white">
-              <option value="">Non attribuée</option>
-              {employes.map(e => (
-                <option key={e.uid_employe} value={e.uid_employe}>{e.nom}</option>
-              ))}
-            </select>
+            <label className="text-xs font-semibold text-gray-500 block mb-1.5">Intervenants</label>
+            <ChampIntervenants personnes={personnes} selection={intervenants} onChange={setIntervenants} />
           </div>
           <div>
             <label className="text-xs font-semibold text-gray-500 block mb-1.5">Notes</label>

@@ -11,6 +11,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth-context';
+import { filtreIntervenant } from '@/lib/intervenants';
 
 interface Animal {
   id: string;
@@ -305,7 +306,7 @@ export default function MesEmployeursPage() {
           cat_pro: p.cat_pro, profile_picture_url: p.avatar_url,
           profile_picture_url_elevage: p.profile_picture_url_pro,
         })) as UserRow[] })),
-      supabase.from('taches_elevage').select('id, titre, date, statut, animal_id, uid_eleveur, eleveur_profile_id').in('uid_eleveur', uids).eq('assigne_profile_id', profileId).neq('statut', 'fait').order('date') as unknown as Promise<{ data: TacheRow[] | null }>,
+      supabase.from('taches_elevage').select('id, titre, date, statut, animal_id, uid_eleveur, eleveur_profile_id').in('uid_eleveur', uids).or(filtreIntervenant(user.uid, profileId)).neq('statut', 'fait').order('date') as unknown as Promise<{ data: TacheRow[] | null }>,
       supabase.from('plan_taches').select('id, label, date_prevue, statut, animal_id, uid_eleveur, eleveur_profile_id, type_acte, etape_id, jour_traitement, total_jours').in('uid_eleveur', uids).eq('assigned_profile_id', profileId).neq('statut', 'fait').gte('date_prevue', pastStr).lte('date_prevue', futureStr).order('date_prevue') as unknown as Promise<{ data: PlanRow[] | null }>,
     ]);
 

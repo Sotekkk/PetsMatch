@@ -12,10 +12,12 @@ export const classeChamp = 'w-full min-h-11 border rounded-xl px-3.5 py-2.5 text
 export const styleChamp = { borderColor: BORDURE };
 
 /** Page de formulaire : retour, titre, erreur, sections, zone d'actions unique. */
-export function PageFormulaire({ retourHref, retourLabel = 'Retour à mes annonces', titre, sousTitre, erreur, onSubmit, children, annulerHref, enregistrement, libelleEnregistrer = 'Enregistrer les modifications', desactive }: {
+export function PageFormulaire({ retourHref, retourLabel = 'Retour à mes annonces', titre, sousTitre, erreur, onSubmit, children, annulerHref, enregistrement, libelleEnregistrer = 'Enregistrer les modifications', desactive, actionSecondaire }: {
   retourHref: string; retourLabel?: string; titre: string; sousTitre?: string; erreur?: string | null;
   onSubmit: (e: React.FormEvent) => void; children: ReactNode;
   annulerHref?: string; enregistrement: boolean; libelleEnregistrer?: string; desactive?: boolean;
+  /** Second bouton à côté de l'enregistrement (ex. « Enregistrer en brouillon »). */
+  actionSecondaire?: { label: string; onClick: () => void };
 }) {
   return (
     <div className="min-h-screen bg-[#F6F7F5]" style={{ fontFamily: 'Galey, sans-serif' }}>
@@ -37,6 +39,13 @@ export function PageFormulaire({ retourHref, retourLabel = 'Retour à mes annonc
               style={{ border: `1px solid ${BORDURE}` }}>
               Annuler
             </Link>
+          )}
+          {actionSecondaire && (
+            <button type="button" onClick={actionSecondaire.onClick} disabled={enregistrement || desactive}
+              className="min-h-11 inline-flex items-center justify-center px-5 rounded-xl text-sm font-semibold text-[#0C5C6C] bg-white hover:bg-[#E8F4F6] disabled:opacity-60"
+              style={{ border: '1px solid rgba(12,92,108,0.4)' }}>
+              {actionSecondaire.label}
+            </button>
           )}
           <button type="submit" disabled={enregistrement || desactive}
             className="min-h-11 inline-flex items-center justify-center gap-2 px-6 rounded-xl text-sm font-semibold text-white bg-[#0C5C6C] hover:bg-[#094F5D] disabled:opacity-60">

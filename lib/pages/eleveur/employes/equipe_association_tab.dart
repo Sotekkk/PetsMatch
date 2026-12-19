@@ -73,8 +73,9 @@ class _EquipeAssociationTabState extends State<_EquipeAssociationTab> {
         }
         // Tâches en cours POUR cette association (anciennes tâches sans
         // profil comprises), comme sur le site.
-        var tq = _supa.from('taches_elevage').select('assigne_a')
-            .inFilter('assigne_a', uids).eq('uid_eleveur', ownerUid)
+        // Tâches avec plusieurs intervenants : comptées pour chacun.
+        var tq = _supa.from('taches_elevage').select('assigne_a, assignes_a')
+            .or('assigne_a.in.(${uids.join(',')}),assignes_a.ov.{${uids.join(',')}}').eq('uid_eleveur', ownerUid)
             .eq('profil_source', 'association').neq('statut', 'fait');
         var pq = _supa.from('plan_taches').select('assigned_to')
             .inFilter('assigned_to', uids).eq('uid_eleveur', ownerUid)
@@ -85,8 +86,9 @@ class _EquipeAssociationTabState extends State<_EquipeAssociationTab> {
         }
         final res = await Future.wait([tq, pq]);
         for (final t in res[0] as List) {
-          final u = t['assigne_a'] as String?;
-          if (u != null) tachesParUid[u] = (tachesParUid[u] ?? 0) + 1;
+          for (final u in intervenantsDe(Map<String, dynamic>.from(t as Map))) {
+            if (uids.contains(u)) tachesParUid[u] = (tachesParUid[u] ?? 0) + 1;
+          }
         }
         for (final t in res[1] as List) {
           final u = t['assigned_to'] as String?;

@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth-context';
 import { useProfileSource, useActiveProfileState } from '@/hooks/useActiveProfile';
 import { AddTacheModal, loadMembres, type AnimalOption, type MembreOption } from '@/components/agenda/AddTacheModal';
+import { filtreIntervenant } from '@/lib/intervenants';
 
 interface Task {
   id: string;
@@ -58,11 +59,8 @@ function MesTachesPageInner() {
     setLoading(true);
     try {
       let q = supabase.from('taches_elevage').select('*').order('date');
-      if (profileId) {
-        q = q.eq('assigne_profile_id', profileId) as typeof q;
-      } else {
-        q = q.eq('assigne_a', user.uid) as typeof q;
-      }
+      // Intervenant principal ou parmi plusieurs (assignes_a).
+      q = q.or(filtreIntervenant(user.uid, profileId)) as typeof q;
       const { data: rows } = await (profilSource === 'eleveur'
         ? q.or('profil_source.is.null,profil_source.eq.eleveur')
         : q.eq('profil_source', profilSource));

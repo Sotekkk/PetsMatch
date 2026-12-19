@@ -34,7 +34,7 @@ export function droitsAnnonces(typeProfil: string | null | undefined): DroitsAnn
   return { mesAnnonces: '/mes-annonces', animaux: null };
 }
 
-export type TypeAnnonceFiltre = 'toutes' | 'animaux' | 'materiel';
+export type TypeAnnonceFiltre = 'toutes' | 'animaux' | 'materiel' | 'collectes';
 
 export const FILTRES_TYPE: { k: TypeAnnonceFiltre; label: string }[] = [
   { k: 'toutes', label: 'Toutes' },
@@ -42,6 +42,12 @@ export const FILTRES_TYPE: { k: TypeAnnonceFiltre; label: string }[] = [
   { k: 'materiel', label: 'Matériel & équipements' },
 ];
 
+/** Association : troisième catégorie « Collectes & solidarité ». */
+export const FILTRES_TYPE_ASSOCIATION: { k: TypeAnnonceFiltre; label: string }[] = [
+  ...FILTRES_TYPE,
+  { k: 'collectes', label: 'Collectes & solidarité' },
+];
+
 export function lireFiltreType(v: string | null): TypeAnnonceFiltre {
-  return v === 'animaux' || v === 'materiel' ? v : 'toutes';
+  return v === 'animaux' || v === 'materiel' || v === 'collectes' ? v : 'toutes';
 }

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:PetsMatch/utils/intervenants.dart';
 import 'package:PetsMatch/main.dart' show User_Info;
 import 'package:PetsMatch/utils/rdv_veto.dart';
 import 'package:PetsMatch/widgets/rattachement_picker.dart';
@@ -57,12 +58,13 @@ class ChoixDateHeureRdv extends StatelessWidget {
 }
 
 /// Renvoie true si le RDV a été ajouté à l'agenda.
+/// [employes] : personnes de la structure ({'uid', 'nom'}) proposées comme intervenants.
 Future<bool> showNouveauRdvVeto(BuildContext context, {required String uid, required String? profileId, DateTime? jour,
-    String profilSource = 'eleveur'}) async {
+    String profilSource = 'eleveur', List<Map<String, dynamic>> employes = const []}) async {
   final r = await showModalBottomSheet<bool>(
     context: context, isScrollControlled: true, useSafeArea: true, backgroundColor: Colors.white,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-    builder: (_) => _NouveauRdvVeto(uid: uid, profileId: profileId, jour: jour, profilSource: profilSource),
+    builder: (_) => _NouveauRdvVeto(uid: uid, profileId: profileId, jour: jour, profilSource: profilSource, employes: employes),
   );
   return r ?? false;
 }
@@ -72,7 +74,8 @@ class _NouveauRdvVeto extends StatefulWidget {
   final String? profileId;
   final DateTime? jour;
   final String profilSource;
-  const _NouveauRdvVeto({required this.uid, required this.profileId, this.jour, this.profilSource = 'eleveur'});
+  final List<Map<String, dynamic>> employes;
+  const _NouveauRdvVeto({required this.uid, required this.profileId, this.jour, this.profilSource = 'eleveur', this.employes = const []});
   @override
   State<_NouveauRdvVeto> createState() => _NouveauRdvVetoState();
 }
@@ -87,6 +90,7 @@ class _NouveauRdvVetoState extends State<_NouveauRdvVeto> {
   bool _enCours = false;
   /// 'veterinaire' | 'osteopathe'
   String _praticien = 'veterinaire';
+  List<String> _intervenants = [];
 
   @override
   void initState() {
@@ -138,6 +142,7 @@ class _NouveauRdvVetoState extends State<_NouveauRdvVeto> {
     final e = await creerRdvVeto(
       uid: widget.uid, profileId: widget.profileId, cabinet: _cabinet.text, motif: _motif.text, notes: _notes.text,
       praticien: _praticien, profilSource: widget.profilSource,
+      intervenants: widget.employes.isEmpty ? null : _intervenants,
       dateHeure: d == null || h == null ? null : DateTime(d.year, d.month, d.day, h.hour, h.minute),
       animaux: [for (final a in _dispo ?? const <Map<String, dynamic>>[]) if (_ids.contains(a['id'].toString())) a],
     );
@@ -198,6 +203,13 @@ class _NouveauRdvVetoState extends State<_NouveauRdvVeto> {
                   : '${_ids.length} ${_ids.length > 1 ? 'animaux sélectionnés' : 'animal sélectionné'}',
               style: TextStyle(fontFamily: 'Galey', fontSize: 12, color: Colors.grey.shade700)),
           ),
+          if (widget.employes.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Text('Intervenants', style: _label),
+            const SizedBox(height: 6),
+            ChampIntervenants(personnes: widget.employes, selection: _intervenants, decoration: _deco(''),
+                onChanged: (l) => setState(() => _intervenants = l)),
+          ],
           const SizedBox(height: 12),
           const Text('Notes', style: _label),
           const SizedBox(height: 6),

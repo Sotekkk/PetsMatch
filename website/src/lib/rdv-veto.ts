@@ -4,6 +4,7 @@
 // Miroir appli : lib/utils/rdv_veto.dart.
 import { supabase } from '@/lib/supabase';
 import { estHorsPriseEnCharge, libellePortee, petitDePortee } from '@/lib/protocoles';
+import { champsIntervenants, notifierIntervenants, profilsIntervenants } from '@/lib/intervenants';
 
 /** Praticien du RDV : vétérinaire, ou ostéopathe (acte de soin, au registre sanitaire comme une visite). */
 export type PraticienRdv = 'veterinaire' | 'osteopathe';
@@ -97,6 +98,8 @@ export interface NouveauRdvVeto {
   animaux: { id: string; nom?: string | null }[];
   date: string; heure: string; cabinet: string; motif?: string; notes?: string;
   praticien?: PraticienRdv; profilSource?: 'eleveur' | 'association';
+  /** Intervenants choisis (uids) ; absent = règle d'avant (employé : lui-même). */
+  intervenants?: string[];
 }
 
 /** Message d'erreur, ou null si tout est prêt. */
@@ -112,7 +115,9 @@ export async function creerRdvVeto(r: NouveauRdvVeto): Promise<string | null> {
   const err = erreurRdvVeto(r);
   if (err) return err;
   const employe = !!r.myUid && r.myUid !== r.uid;
-  const { error } = await supabase.from('taches_elevage').insert({
+  const choisis = r.intervenants ?? (employe && r.myUid ? [r.myUid] : []);
+  const profils = await profilsIntervenants(choisis, r.myUid ? { uid: r.myUid } : undefined);
+  const { data: cree, error } = await supabase.from('taches_elevage').insert({
     uid_eleveur: r.uid,
     titre: titreRdvVeto(r.cabinet, r.praticien),
     date: r.date, heure: r.heure, statut: 'a_faire', profil_source: r.profilSource ?? 'eleveur',
@@ -126,10 +131,15 @@ export async function creerRdvVeto(r: NouveauRdvVeto): Promise<string | null> {
     rdv_veto_motif: r.praticien === 'osteopathe'
       ? ['Ostéopathie', r.motif?.trim()].filter(Boolean).join(' — ')
       : r.motif?.trim() || null,
-    // Employé : la tâche lui est attribuée, il peut la voir et la valider.
-    ...(employe ? { assigne_a: r.myUid, assignes_a: [r.myUid] } : {}),
-  });
-  return error ? `Enregistrement impossible : ${error.message}` : null;
+    // Intervenants (un seul RDV pour tous) ; employé sans choix : lui-même,
+    // il peut le voir et le valider.
+    ...(choisis.length ? champsIntervenants(choisis, profils) : {}),
+  }).select('id').single();
+  if (error) return `Enregistrement impossible : ${error.message}`;
+  await notifierIntervenants({ uids: choisis, profils, moi: r.myUid,
+    titre: 'Nouveau RDV assigné', corps: `${titreRdvVeto(r.cabinet, r.praticien)} le ${r.date.split('-').reverse().join('/')}${r.heure ? ` à ${r.heure.slice(0, 5)}` : ''}`,
+    data: { tacheId: (cree as { id: string }).id } }).catch(() => {});
+  return null;
 }
 
 export interface TacheRdvVeto {

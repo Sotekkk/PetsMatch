@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:PetsMatch/utils/intervenants.dart';
 import 'package:PetsMatch/main.dart' show User_Info;
 import 'package:PetsMatch/pages/association/association_detail_page.dart';
 import 'package:PetsMatch/pages/eleveur/animaux/animal_fiche.dart';
@@ -83,8 +84,6 @@ class _MesAssociationsBenevoleState extends State<MesAssociationsBenevole> {
         }
       }
 
-      final tachesAssigneFilter = myProfileId != null ? 'assigne_profile_id' : 'assigne_a';
-      final tachesAssigneValue  = myProfileId ?? _uid;
       final planAssigneFilter   = myProfileId != null ? 'assigned_profile_id' : 'assigned_to';
       final planAssigneValue    = myProfileId ?? _uid;
 
@@ -94,7 +93,7 @@ class _MesAssociationsBenevoleState extends State<MesAssociationsBenevole> {
             .inFilter('uid', uids).eq('is_main', true),
         _supa.from('taches_elevage')
             .select('id, titre, date, statut, animal_id, uid_eleveur')
-            .inFilter('uid_eleveur', uids).eq(tachesAssigneFilter, tachesAssigneValue).neq('statut', 'fait').order('date'),
+            .inFilter('uid_eleveur', uids).or(filtreIntervenant(uid: _uid, profileId: myProfileId)).neq('statut', 'fait').order('date'),
         _supa.from('plan_taches')
             .select('id, label, date_prevue, statut, animal_id, uid_eleveur')
             .inFilter('uid_eleveur', uids).eq(planAssigneFilter, planAssigneValue).neq('statut', 'fait')

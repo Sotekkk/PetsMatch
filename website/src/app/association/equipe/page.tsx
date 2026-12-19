@@ -9,6 +9,7 @@ import { useActiveProfileState } from '@/hooks/useActiveProfile';
 import { Icone } from '@/components/dashboard/kit';
 import { estHorsPriseEnCharge } from '@/lib/protocoles';
 import { AddTacheModal, loadMembres, type AnimalOption, type MembreOption } from '@/components/agenda/AddTacheModal';
+import { filtreIntervenant } from '@/lib/intervenants';
 
 // Équipe de l'association active (employés + bénévoles). Miroir appli :
 // _EquipeAssociationTab (employes_page.dart) — mêmes filtres, mêmes
@@ -67,7 +68,7 @@ async function fetchTachesPersonne(uidEmploye: string, uidEleveur: string, profi
     .eq('profil_source', 'association').neq('statut', 'fait');
   let tacheQ = supabase.from('taches_elevage')
     .select('id, titre, date, statut, animal_nom')
-    .eq('assigne_a', uidEmploye).eq('uid_eleveur', uidEleveur)
+    .or(filtreIntervenant(uidEmploye)).eq('uid_eleveur', uidEleveur)
     .eq('profil_source', 'association').neq('statut', 'fait');
   if (profileId) {
     planQ = planQ.or(`eleveur_profile_id.eq.${profileId},eleveur_profile_id.is.null`);

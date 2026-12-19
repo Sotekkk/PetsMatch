@@ -62,6 +62,18 @@ export default function PublierAnnoncePage() {
             </span>
             <Icone nom="fleche" taille={18} className="text-gray-400 self-center" />
           </Link>
+
+          {/* Appels aux dons : associations seulement (publication réservée aux associations vérifiées). */}
+          {type === 'association' && (
+            <Link href="/annonces/collectes/creer" className={`${carte} hover:shadow-md`} style={{ border: '1px solid #C9B8EE' }}>
+              <span className="w-11 h-11 rounded-full bg-[#F1ECFB] text-[#6D3FC8] flex items-center justify-center flex-shrink-0"><Icone nom="solidarite" /></span>
+              <span className="flex-1 min-w-0">
+                <span className="block font-bold text-[#1E2025]">Collectes & solidarité</span>
+                <span className="block text-sm text-gray-600 mt-0.5">Lancez un appel aux dons financiers ou matériels pour soutenir votre association.</span>
+              </span>
+              <Icone nom="fleche" taille={18} className="text-gray-400 self-center" />
+            </Link>
+          )}
         </div>
       </div>
     </div>

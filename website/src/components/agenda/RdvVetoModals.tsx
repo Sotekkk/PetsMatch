@@ -5,6 +5,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { animauxPresentsElevage, aujourdhuiLocal, creerRdvVeto, porteesElevage, validerRdvVeto, type AnimalElevage, type PraticienRdv, type TacheRdvVeto } from '@/lib/rdv-veto';
+import ChampIntervenants from '@/components/agenda/ChampIntervenants';
+import type { Personne } from '@/lib/intervenants';
 
 const TEAL = '#0C5C6C';
 const champ = 'w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-[#0C5C6C]';
@@ -25,8 +27,10 @@ function Cadre({ titre, onClose, children }: { titre: string; onClose: () => voi
   );
 }
 
-export function NouveauRdvVetoModal({ uid, myUid, profileId, jour, profilSource = 'eleveur', onClose, onSaved }: {
+export function NouveauRdvVetoModal({ uid, myUid, profileId, jour, profilSource = 'eleveur', personnes = [], onClose, onSaved }: {
   uid: string; myUid: string; profileId: string | null; profilSource?: 'eleveur' | 'association';
+  /** Personnes de la structure proposées comme intervenants. */
+  personnes?: Personne[];
   /** Jour affiché dans l'agenda (repris s'il est à venir). */
   jour?: string; onClose: () => void; onSaved: () => void;
 }) {
@@ -36,6 +40,7 @@ export function NouveauRdvVetoModal({ uid, myUid, profileId, jour, profilSource 
   const [praticien, setPraticien] = useState<PraticienRdv>('veterinaire');
   const [motif, setMotif] = useState('');
   const [notes, setNotes] = useState('');
+  const [intervenants, setIntervenants] = useState<string[]>([]);
   const [recherche, setRecherche] = useState('');
   const [ids, setIds] = useState<Set<string>>(new Set());
   const [erreur, setErreur] = useState('');
@@ -47,7 +52,8 @@ export function NouveauRdvVetoModal({ uid, myUid, profileId, jour, profilSource 
 
   async function enregistrer() {
     setEnCours(true); setErreur('');
-    const e = await creerRdvVeto({ uid, myUid, profileId, date, heure, cabinet, motif, notes, praticien, profilSource, animaux: (animaux ?? []).filter(a => ids.has(a.id)) });
+    const e = await creerRdvVeto({ uid, myUid, profileId, date, heure, cabinet, motif, notes, praticien, profilSource, animaux: (animaux ?? []).filter(a => ids.has(a.id)),
+      ...(personnes.length ? { intervenants } : {}) });
     setEnCours(false);
     if (e) setErreur(e); else onSaved();
   }
@@ -118,6 +124,12 @@ export function NouveauRdvVetoModal({ uid, myUid, profileId, jour, profilSource 
           </div>
         </div>
         <div>
+          {personnes.length > 0 && (
+            <div className="mb-3">
+              <span className={etiquette}>Intervenants</span>
+              <ChampIntervenants personnes={personnes} selection={intervenants} onChange={setIntervenants} />
+            </div>
+          )}
           <label htmlFor="rv-notes" className={etiquette}>Notes</label>
           <textarea id="rv-notes" rows={2} value={notes} onChange={e => setNotes(e.target.value)} className={`${champ} resize-none`} />
         </div>

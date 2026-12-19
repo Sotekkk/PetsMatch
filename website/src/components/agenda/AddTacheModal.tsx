@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { estHorsPriseEnCharge, libellePortee, petitDePortee } from '@/lib/protocoles';
 import { animauxPresentsElevage } from '@/lib/rdv-veto';
+import { champsIntervenants, nomsIntervenants, notifierIntervenants, profilsIntervenants } from '@/lib/intervenants';
+import ChampIntervenants from '@/components/agenda/ChampIntervenants';
 
 export interface AnimalOption { id: string; nom: string; espece?: string | null; portee_id?: string | null; nom_mere?: string | null; date_naissance?: string | null; }
 export interface MembreOption { uid: string; nom: string; type: 'employe' | 'benevole' | 'moi'; }
@@ -138,7 +140,8 @@ export function AddTacheModal({ uid, myUid, profileId, profilSource, selectedDat
   // Sur plusieurs jours : une tâche par jour (miroir appli : _plusieursJours).
   const [plusieursJours, setPlusieursJours] = useState(false);
   const [dateFin, setDateFin] = useState('');
-  const [assigneUid, setAssigneUid] = useState(assigneInitial ?? '');
+  // Intervenants (uids), dans l'ordre de la liste ; le premier est le principal.
+  const [intervenants, setIntervenants] = useState<string[]>(assigneInitial ? [assigneInitial] : []);
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [showAddEmploye, setShowAddEmploye] = useState(false);
@@ -196,15 +199,8 @@ export function AddTacheModal({ uid, myUid, profileId, profilSource, selectedDat
       }
     }
 
-    const isSelf = assigneUid === (myUid ?? uid);
-    let assigneProfileId: string | null = null;
-    if (assigneUid && !isSelf) {
-      const { data } = await supabase.from('user_profiles_complet')
-        .select('id').eq('uid', assigneUid).eq('profile_type', 'particulier').maybeSingle();
-      assigneProfileId = data?.id ?? null;
-    } else if (isSelf) {
-      assigneProfileId = profileId;
-    }
+    const moiUid = myUid ?? uid;
+    const profils = await profilsIntervenants(intervenants, { uid: moiUid, profileId });
 
     // Une ligne par animal concerné (ou une seule ligne sans animal).
     const lignes: (string | null)[] = idsCibles.length > 0 ? idsCibles : [null];
@@ -222,9 +218,8 @@ export function AddTacheModal({ uid, myUid, profileId, profilSource, selectedDat
         ...(profileId ? { eleveur_profile_id: profileId, profile_id: profileId } : {}),
         animal_id: animalId,
         animal_nom: animalId ? (animauxDispo.find(a => a.id === animalId)?.nom ?? null) : null,
-        assigne_a: assigneUid || null,
-        assignes_a: assigneUid ? [assigneUid] : null,
-        ...(assigneProfileId ? { assigne_profile_id: assigneProfileId } : {}),
+        // Une seule tâche pour tous les intervenants (pas de doublon).
+        ...champsIntervenants(intervenants, profils),
       }).select().single();
       if (insertError) { error = insertError; break; }
       const tacheId = (inserted as { id: string })?.id ?? null;
@@ -234,9 +229,9 @@ export function AddTacheModal({ uid, myUid, profileId, profilSource, selectedDat
     // UNE notification (+ copie à l'éleveur) pour toute l'assignation —
     // avant : une par animal (portée entière = un push par chiot).
     // Miroir appli : resumeAssignation (agenda_page.dart).
-    if (!error && assigneUid && !isSelf && insertedByAnimal.length > 0) {
+    if (!error && intervenants.some(u => u !== moiUid) && insertedByAnimal.length > 0) {
       try {
-        const nomEmploye = membres.find(m => m.uid === assigneUid)?.nom ?? 'un employé';
+        const nomsEmployes = nomsIntervenants(intervenants, membres);
         const animaux = insertedByAnimal
           .map(({ animalId }) => (animalId ? animauxDispo.find(a => a.id === animalId) : undefined))
           .filter((a): a is NonNullable<typeof a> => !!a);
@@ -256,18 +251,13 @@ export function AddTacheModal({ uid, myUid, profileId, profilSource, selectedDat
         const tacheIds = insertedByAnimal.map(x => x.tacheId);
         const data = { tacheId: tacheIds[0], tacheIds };
         await Promise.all([
-          supabase.from('notifications').insert({
-            uid: assigneUid, type: 'tache_assignee',
-            title: 'Nouvelle tâche assignée 📋',
-            body: `${titre.trim()}${suffix}`,
-            data,
-            read: false,
-            ...(assigneProfileId ? { profile_id: assigneProfileId } : {}),
-          }),
+          // Une notification par intervenant.
+          notifierIntervenants({ uids: intervenants, profils, moi: moiUid,
+            titre: 'Nouvelle tâche assignée', corps: `${titre.trim()}${suffix}`, data }),
           supabase.from('notifications').insert({
             uid, type: 'tache_assignee',
-            title: 'Tâche assignée 📋',
-            body: `Assigné à ${nomEmploye} : ${titre.trim()}${suffix}`,
+            title: 'Tâche assignée',
+            body: `Assigné à ${nomsEmployes} : ${titre.trim()}${suffix}`,
             data,
             read: false,
             ...(profileId ? { profile_id: profileId } : {}),
@@ -341,17 +331,12 @@ export function AddTacheModal({ uid, myUid, profileId, profilSource, selectedDat
           <div>
             {(structure || membres.length > 0) && <>
             <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-semibold text-gray-500">Attribuer à</label>
+              <label className="text-xs font-semibold text-gray-500">Intervenants</label>
               {structure && <button type="button" onClick={() => setShowAddEmploye(v => !v)}
                 className="text-xs font-semibold text-teal-700 hover:text-teal-800">+ Nouvel employé</button>}
             </div>
             {membres.length > 0 ? (
-              <select className={champ} value={assigneUid} onChange={e => setAssigneUid(e.target.value)}>
-                <option value="">Personne</option>
-                {membres.map(m => (
-                  <option key={m.uid} value={m.uid}>{m.nom}</option>
-                ))}
-              </select>
+              <ChampIntervenants personnes={membres} selection={intervenants} onChange={setIntervenants} />
             ) : (
               <p className="text-[12.5px] text-gray-400">Aucun employé pour le moment</p>
             )}

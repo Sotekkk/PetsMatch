@@ -62,6 +62,10 @@ const TRACES: Record<string, React.ReactNode> = {
   sac: <><path d="M6 8h12l-1 12H7z" /><path d="M9 8V6a3 3 0 016 0v2" /></>,
   enveloppe: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" /></>,
   personne: <><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0114 0" /></>,
+  solidarite: <><path d="M12 11.5s-4-2.6-4-5.3A2.2 2.2 0 0112 5a2.2 2.2 0 014 1.2c0 2.7-4 5.3-4 5.3z" /><path d="M2 15h3l4 1.5h4a1.5 1.5 0 010 3H9.5M13 19.5l6.2-2.6a1.6 1.6 0 00-1.2-3L13.5 15.5" /><path d="M2 21h3" /></>,
+  partage: <><circle cx="18" cy="5.5" r="2.5" /><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="18.5" r="2.5" /><path d="M8.2 10.8l7.6-4.1M8.2 13.2l7.6 4.1" /></>,
+  externe: <><path d="M14 4h6v6M20 4l-9 9" /><path d="M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5" /></>,
+  drapeau: <><path d="M5 21V4" /><path d="M5 4h11l-2 4 2 4H5" /></>,
 };
 
 export function Icone({ nom, taille = 20, className = '' }: { nom: keyof typeof TRACES | string; taille?: number; className?: string }) {

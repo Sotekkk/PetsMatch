@@ -1,7 +1,9 @@
 import 'package:PetsMatch/main.dart';
 import 'package:PetsMatch/widgets/contact_canaux.dart';
 import 'package:PetsMatch/pages/chatScreen.dart';
+import 'package:PetsMatch/pages/annonces/collectes/carte_collecte.dart';
 import 'package:PetsMatch/pages/eleveur/post/annonce_detail_page.dart';
+import 'package:PetsMatch/utils/collectes.dart';
 import 'package:PetsMatch/pages/particulier/social_feed_page.dart' show SocialProfilePage;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -48,6 +50,9 @@ class _AssociationDetailPageState extends State<AssociationDetailPage> {
   String _siteWeb      = '';
   List<Map<String, dynamic>> _animaux   = [];
   List<Map<String, dynamic>> _annonces  = [];
+  /// Collectes en cours de l'association (Collectes & solidarité).
+  List<Map<String, dynamic>> _collectes = [];
+  Set<String> _favorisCollectes = {};
   String _statutPro = '';
   bool _loading = true;
   bool _loadingChat = false;
@@ -56,6 +61,23 @@ class _AssociationDetailPageState extends State<AssociationDetailPage> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  Future<void> _chargerCollectes() async {
+    final pid = _assoProfileId;
+    if (pid == null || pid.isEmpty) return;
+    try {
+      final rows = await _supa.from('collectes').select(kSelectCollecte)
+          .eq('profile_id', pid).eq('statut', 'publiee').eq('masquee_moderation', false)
+          .order('publiee_at', ascending: false);
+      final fav = await FavorisCollectes.charger();
+      if (mounted) {
+        setState(() {
+          _collectes = List<Map<String, dynamic>>.from(rows as List).where((c) => estEnCours(c)).toList();
+          _favorisCollectes = fav;
+        });
+      }
+    } catch (_) {}
   }
 
   Future<void> _load() async {
@@ -118,6 +140,7 @@ class _AssociationDetailPageState extends State<AssociationDetailPage> {
           _annonces     = List<Map<String, dynamic>>.from(annoncesRes);
           _loading      = false;
         });
+        _chargerCollectes();
       }
     } catch (e, st) {
       debugPrint('AssociationDetailPage._load error: $e\n$st');
@@ -429,6 +452,26 @@ class _AssociationDetailPageState extends State<AssociationDetailPage> {
                               },
                             ),
                           ),
+                        ],
+
+                        // Collectes en cours
+                        if (_collectes.isNotEmpty) ...[
+                          const SizedBox(height: 24),
+                          Text('Collectes en cours',
+                              style: TextStyle(fontFamily: 'Galey', fontWeight: FontWeight.w700,
+                                  fontSize: 16, color: _teal)),
+                          const SizedBox(height: 12),
+                          for (final c in _collectes)
+                            CarteCollecte(
+                              c: c,
+                              favori: _favorisCollectes.contains(c['id'].toString()),
+                              onFavori: FirebaseAuth.instance.currentUser == null ? null : () async {
+                                final id = c['id'].toString();
+                                final f = await FavorisCollectes.basculer(id, _favorisCollectes.contains(id));
+                                if (mounted) setState(() => f ? _favorisCollectes.add(id) : _favorisCollectes.remove(id));
+                              },
+                              onRetour: _chargerCollectes,
+                            ),
                         ],
 
                         // Animaux disponibles

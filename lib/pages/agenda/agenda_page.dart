@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:PetsMatch/utils/intervenants.dart';
 import 'package:PetsMatch/utils/moyens_paiement.dart';
 import 'package:PetsMatch/utils/soin_depuis_tache.dart';
 import 'package:PetsMatch/utils/protocoles.dart' show animauxPresents;
@@ -691,7 +692,7 @@ class _AgendaPageState extends State<AgendaPage> {
         // elles restent affichées tant qu'elles ne sont pas faites.
         if (widget.isParticulier || User_Info.activeType == 'particulier') {
           var q = _supa.from('taches_elevage')
-              .select('id,titre,date,statut,assigne_a,uid_eleveur,heure,notes,animal_nom,animal_id,animaux_ids,rdv_veto_cabinet,rdv_veto_motif,eleveur_profile_id')
+              .select('id,titre,date,statut,assigne_a,assignes_a,uid_eleveur,heure,notes,animal_nom,animal_id,animaux_ids,rdv_veto_cabinet,rdv_veto_motif,eleveur_profile_id')
               .eq('uid_eleveur', _uid).eq('profil_source', 'particulier')
               .gte('date', from).lte('date', to);
           if (pid.isNotEmpty) q = q.or('profile_id.eq.$pid,profile_id.is.null');
@@ -702,7 +703,7 @@ class _AgendaPageState extends State<AgendaPage> {
             final ids = await _mesAnimauxParticulier();
             if (ids.isNotEmpty) {
               final partagees = await _supa.from('taches_elevage')
-                  .select('id,titre,date,statut,assigne_a,uid_eleveur,heure,notes,animal_nom,animal_id,animaux_ids,rdv_veto_cabinet,rdv_veto_motif,eleveur_profile_id')
+                  .select('id,titre,date,statut,assigne_a,assignes_a,uid_eleveur,heure,notes,animal_nom,animal_id,animaux_ids,rdv_veto_cabinet,rdv_veto_motif,eleveur_profile_id')
                   .eq('profil_source', 'particulier').inFilter('animal_id', ids).neq('uid_eleveur', _uid)
                   .gte('date', from).lte('date', to);
               d1 = [...(d1 as List), ...(partagees as List)];
@@ -718,7 +719,7 @@ class _AgendaPageState extends State<AgendaPage> {
         // cogérant qui emprunte ce profil (elevage_cogerants) a un uid
         // Firebase différent du gérant, cf. commentaire sur agenda_events.
         d1 = await _supa.from('taches_elevage')
-            .select('id,titre,date,statut,assigne_a,uid_eleveur,heure,notes,animal_nom,animal_id,animaux_ids,rdv_veto_cabinet,rdv_veto_motif,eleveur_profile_id')
+            .select('id,titre,date,statut,assigne_a,assignes_a,uid_eleveur,heure,notes,animal_nom,animal_id,animaux_ids,rdv_veto_cabinet,rdv_veto_motif,eleveur_profile_id')
             .gte('date', from).lte('date', to)
             .eq('profile_id', pid);
         // Cloisonnement : une tâche rattachée à un autre profil du compte
@@ -737,34 +738,30 @@ class _AgendaPageState extends State<AgendaPage> {
           final ownerUid = await _effectiveUid();
           d1 = _taskProfilSource == 'eleveur'
               ? await _supa.from('taches_elevage')
-                  .select('id,titre,date,statut,assigne_a,uid_eleveur,heure,notes,animal_nom,animal_id,animaux_ids,rdv_veto_cabinet,rdv_veto_motif')
+                  .select('id,titre,date,statut,assigne_a,assignes_a,uid_eleveur,heure,notes,animal_nom,animal_id,animaux_ids,rdv_veto_cabinet,rdv_veto_motif')
                   .eq('uid_eleveur', ownerUid).gte('date', from).lte('date', to)
                   .or('profil_source.is.null,profil_source.eq.eleveur')
               : await _supa.from('taches_elevage')
-                  .select('id,titre,date,statut,assigne_a,uid_eleveur,heure,notes,animal_nom,animal_id,animaux_ids,rdv_veto_cabinet,rdv_veto_motif')
+                  .select('id,titre,date,statut,assigne_a,assignes_a,uid_eleveur,heure,notes,animal_nom,animal_id,animaux_ids,rdv_veto_cabinet,rdv_veto_motif')
                   .eq('uid_eleveur', ownerUid).gte('date', from).lte('date', to)
                   .eq('profil_source', _taskProfilSource);
         }
       } else {
         d1 = _taskProfilSource == 'eleveur'
             ? await _supa.from('taches_elevage')
-                .select('id,titre,date,statut,assigne_a,uid_eleveur,heure,notes,animal_nom,animal_id,animaux_ids,rdv_veto_cabinet,rdv_veto_motif')
+                .select('id,titre,date,statut,assigne_a,assignes_a,uid_eleveur,heure,notes,animal_nom,animal_id,animaux_ids,rdv_veto_cabinet,rdv_veto_motif')
                 .eq('uid_eleveur', _uid).gte('date', from).lte('date', to)
                 .or('profil_source.is.null,profil_source.eq.eleveur')
             : await _supa.from('taches_elevage')
-                .select('id,titre,date,statut,assigne_a,uid_eleveur,heure,notes,animal_nom,animal_id,animaux_ids,rdv_veto_cabinet,rdv_veto_motif')
+                .select('id,titre,date,statut,assigne_a,assignes_a,uid_eleveur,heure,notes,animal_nom,animal_id,animaux_ids,rdv_veto_cabinet,rdv_veto_motif')
                 .eq('uid_eleveur', _uid).gte('date', from).lte('date', to)
                 .eq('profil_source', _taskProfilSource);
       }
-      // Tâches assignées à cet utilisateur
+      // Tâches dont cet utilisateur est intervenant (principal ou parmi plusieurs).
       final myProfileId = pid.isNotEmpty ? pid : null;
-      final d2 = myProfileId != null
-          ? await _supa.from('taches_elevage')
-              .select('id,titre,date,statut,assigne_a,uid_eleveur,heure,notes,animal_nom,animal_id,animaux_ids,rdv_veto_cabinet,rdv_veto_motif')
-              .eq('assigne_profile_id', myProfileId).gte('date', from).lte('date', to)
-          : await _supa.from('taches_elevage')
-              .select('id,titre,date,statut,assigne_a,uid_eleveur,heure,notes,animal_nom,animal_id,animaux_ids,rdv_veto_cabinet,rdv_veto_motif')
-              .eq('assigne_a', _uid).gte('date', from).lte('date', to);
+      final d2 = await _supa.from('taches_elevage')
+          .select('id,titre,date,statut,assigne_a,assignes_a,uid_eleveur,heure,notes,animal_nom,animal_id,animaux_ids,rdv_veto_cabinet,rdv_veto_motif')
+          .or(filtreIntervenant(uid: _uid, profileId: myProfileId)).gte('date', from).lte('date', to);
       final seen = <dynamic>{};
       final all  = <Map<String, dynamic>>[];
       for (final t in [...(d1 as List), ...(d2 as List)]) {
@@ -864,6 +861,7 @@ class _AgendaPageState extends State<AgendaPage> {
       for (final t in all) {
         final assignee = (t['assigne_a'] ?? t['assigned_to']) as String?;
         if (assignee != null) uids.add(assignee);
+        uids.addAll(intervenantsDe(t));
         if (t['uid_eleveur'] != null) uids.add(t['uid_eleveur'] as String);
       }
       if (uids.isNotEmpty) {
@@ -893,7 +891,9 @@ class _AgendaPageState extends State<AgendaPage> {
           for (final t in all) {
             final assignee = (t['assigne_a'] ?? t['assigned_to']) as String?;
             final resp = assignee ?? (t['uid_eleveur'] as String?);
-            t['responsable_nom'] = resp != null ? nomMap[resp] : null;
+            // Plusieurs intervenants : tous les noms.
+            final tous = [for (final u in intervenantsDe(t)) if (nomMap[u] != null) nomMap[u]!];
+            t['responsable_nom'] = tous.length > 1 ? tous.join(', ') : (resp != null ? nomMap[resp] : null);
           }
         } catch (_) {}
       }
@@ -1593,7 +1593,8 @@ class _AgendaPageState extends State<AgendaPage> {
             if (!mounted) return;
             final ok = await showNouveauRdvVeto(context, uid: ownerUid,
                 profileId: User_Info.activeProfileId.isNotEmpty ? User_Info.activeProfileId : null, jour: day,
-                profilSource: User_Info.activeType == 'association' ? 'association' : 'eleveur');
+                profilSource: User_Info.activeType == 'association' ? 'association' : 'eleveur',
+                employes: _employes);
             if (ok && mounted) _loadTasks();
           },
           child: Container(
@@ -3985,7 +3986,8 @@ class AddTacheSheetState extends State<AddTacheSheet> {
   final _titreCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
   TimeOfDay _heure = const TimeOfDay(hour: 8, minute: 0);
-  String? _selectedEmployeUid;
+  /// Intervenants (uids), dans l'ordre de la liste ; le premier est le principal.
+  List<String> _intervenants = [];
   // Rattachement choisi par l'utilisateur (jamais déduit du titre) : aucun
   // par défaut, sinon des animaux OU des portées — jamais mélangés.
   String _rattachement = 'aucun'; // 'aucun' | 'animal' | 'portee'
@@ -4044,7 +4046,7 @@ class AddTacheSheetState extends State<AddTacheSheet> {
   void initState() {
     super.initState();
     _dateDebut = widget.day;
-    _selectedEmployeUid = widget.initialEmployeUid;
+    if (widget.initialEmployeUid != null) _intervenants = [widget.initialEmployeUid!];
     if (widget.porteeInitiale != null) {
       _rattachement = 'portee';
       _porteeIds = [widget.porteeInitiale!.id];
@@ -4192,17 +4194,10 @@ class AddTacheSheetState extends State<AddTacheSheet> {
         profileIdTache = User_Info.availableProfiles
             .firstWhere((p) => p['is_main'] == true, orElse: () => const {})['id']?.toString() ?? '';
       }
-      final isSelfAssign = _selectedEmployeUid == (widget.myUid ?? widget.uid);
-      String? assigneProfileId;
-      if (isSelfAssign) {
-        // Profil de la personne connectée (≠ profil propriétaire de la tâche
-        // quand un employé crée une tâche pour son employeur).
-        assigneProfileId = User_Info.activeProfileId.isNotEmpty ? User_Info.activeProfileId : null;
-      } else if (_selectedEmployeUid != null) {
-        final assigneProfileData = await supa.from('user_profiles_complet')
-            .select('id').eq('uid', _selectedEmployeUid!).eq('profile_type', 'particulier').maybeSingle();
-        assigneProfileId = assigneProfileData?['id'] as String?;
-      }
+      final moiUid = widget.myUid ?? widget.uid;
+      // Profils des intervenants (la personne connectée : son profil actif,
+      // ≠ profil propriétaire quand un employé crée une tâche pour son employeur).
+      final profils = await profilsIntervenants(_intervenants, moi: moiUid);
 
       final List<Map<String, dynamic>?> animaux =
           _selectedAnimaux.isEmpty ? [null] : _selectedAnimaux;
@@ -4221,9 +4216,8 @@ class AddTacheSheetState extends State<AddTacheSheet> {
             'profil_source': widget.profilSource,
             if (profileIdTache.isNotEmpty) 'profile_id': profileIdTache,
             if (profileIdTache.isNotEmpty) 'eleveur_profile_id': profileIdTache,
-            'assigne_a': _selectedEmployeUid,
-            'assignes_a': _selectedEmployeUid != null ? [_selectedEmployeUid] : null,
-            if (assigneProfileId != null) 'assigne_profile_id': assigneProfileId,
+            // Une seule tâche pour tous les intervenants (pas de doublon).
+            ...champsIntervenants(_intervenants, profils),
             if (animal != null) 'animal_id': animal['id'],
             if (animal != null) 'animal_nom': animal['nom']?.toString(),
           }).select('id').single();
@@ -4232,7 +4226,8 @@ class AddTacheSheetState extends State<AddTacheSheet> {
         }
       }
 
-      if (_selectedEmployeUid != null && !isSelfAssign) {
+      final autres = _intervenants.where((u) => u != moiUid).toList();
+      if (autres.isNotEmpty) {
         try {
           final moi = await supa.from('user_profiles_complet')
               .select('firstname,lastname,nom,profile_type')
@@ -4242,27 +4237,23 @@ class AddTacheSheetState extends State<AddTacheSheet> {
                   ? (moi['nom'] ?? 'Votre éleveur')
                   : '${moi['firstname'] ?? ''} ${moi['lastname'] ?? ''}'.trim())
               : 'Votre éleveur';
-          final nomEmploye = widget.employes.firstWhere(
-            (e) => e['uid'] == _selectedEmployeUid,
-            orElse: () => const {},
-          )['nom'] as String? ?? 'un employé';
-          // UNE notification (+ copie éleveur) pour tous les jours et animaux
-          // — avant : un push par jour et par animal.
+          final nomsEmployes = nomsIntervenants(_intervenants, widget.employes);
+          // UNE notification par intervenant (+ copie éleveur) pour tous les
+          // jours et animaux — pas un push par jour et par animal.
           if (insertedPairs.isNotEmpty) {
             final suffix = resumeAssignation(animaux: [for (final p in insertedPairs) p.$1], jours: _jours);
             final ids = [for (final p in insertedPairs) p.$2];
             final data = <String, dynamic>{'tacheId': ids.first, 'tacheIds': ids};
-            await supa.from('notifications').insert({
-              'uid': _selectedEmployeUid, 'type': 'tache_assignee',
-              'title': 'Nouvelle tâche assignée 📋',
-              'body': '$nomEleveur vous a assigné : ${_titreCtrl.text.trim()}$suffix',
-              if ((assigneProfileId ?? '').isNotEmpty) 'profile_id': assigneProfileId,
-              'data': data, 'read': false,
-            });
+            await notifierIntervenants(
+              uids: _intervenants, profils: profils, moi: moiUid,
+              titre: 'Nouvelle tâche assignée',
+              corps: '$nomEleveur vous a assigné : ${_titreCtrl.text.trim()}$suffix',
+              data: data,
+            );
             await supa.from('notifications').insert({
               'uid': widget.uid, 'type': 'tache_assignee',
-              'title': 'Tâche assignée 📋',
-              'body': 'Assigné à $nomEmploye : ${_titreCtrl.text.trim()}$suffix',
+              'title': 'Tâche assignée',
+              'body': 'Assigné à $nomsEmployes : ${_titreCtrl.text.trim()}$suffix',
               if (profileIdTache.isNotEmpty) 'profile_id': profileIdTache,
               'data': data, 'read': false,
             });
@@ -4497,7 +4488,7 @@ class AddTacheSheetState extends State<AddTacheSheet> {
               const SizedBox(height: 8),
               if (_structure || (widget.profilSource == 'particulier' && widget.employes.isNotEmpty)) ...[
               Row(children: [
-                Expanded(child: _libelle('Attribuer à')),
+                Expanded(child: _libelle('Intervenants')),
                 if (_structure)
                 GestureDetector(
                   onTap: () async {
@@ -4523,18 +4514,11 @@ class AddTacheSheetState extends State<AddTacheSheet> {
                 ),
               ]),
               if (widget.employes.isNotEmpty)
-                DropdownButtonFormField<String?>(
-                  value: _selectedEmployeUid,
-                  isExpanded: true,
-                  onChanged: (v) => setState(() => _selectedEmployeUid = v),
+                ChampIntervenants(
+                  personnes: widget.employes,
+                  selection: _intervenants,
                   decoration: _dec(),
-                  items: [
-                    const DropdownMenuItem<String?>(value: null, child: Text('Personne', style: TextStyle(fontFamily: 'Galey', fontSize: 14))),
-                    ...widget.employes.map((e) => DropdownMenuItem<String?>(
-                      value: e['uid'] as String,
-                      child: Text(e['nom'] as String, style: const TextStyle(fontFamily: 'Galey', fontSize: 14)),
-                    )),
-                  ],
+                  onChanged: (l) => setState(() => _intervenants = l),
                 )
               else
                 Text('Aucun employé pour le moment', style: TextStyle(fontFamily: 'Galey', fontSize: 12.5, color: Colors.grey.shade400)),
@@ -4614,7 +4598,7 @@ class _EditTacheSheetState extends State<_EditTacheSheet> {
   late final TextEditingController _titreCtrl;
   late final TextEditingController _notesCtrl;
   TimeOfDay _heure = const TimeOfDay(hour: 8, minute: 0);
-  String? _selectedEmployeUid;
+  late List<String> _intervenants;
   bool _saving = false;
 
   @override
@@ -4622,7 +4606,7 @@ class _EditTacheSheetState extends State<_EditTacheSheet> {
     super.initState();
     _titreCtrl = TextEditingController(text: widget.tache['titre'] as String? ?? '');
     _notesCtrl = TextEditingController(text: widget.tache['notes'] as String? ?? '');
-    _selectedEmployeUid = widget.tache['assigne_a'] as String?;
+    _intervenants = intervenantsDe(widget.tache);
     final h = widget.tache['heure'] as String?;
     if (h != null && h.length >= 5) {
       final parts = h.split(':');
@@ -4637,23 +4621,24 @@ class _EditTacheSheetState extends State<_EditTacheSheet> {
     setState(() => _saving = true);
     final heureStr = '${_heure.hour.toString().padLeft(2, '0')}:${_heure.minute.toString().padLeft(2, '0')}';
     final supa = Supabase.instance.client;
-    final prevAssigne = widget.tache['assigne_a'] as String?;
-    final newAssigne = _selectedEmployeUid;
-    String? newAssigneProfileId;
-    if (newAssigne != null) {
-      final assigneProfileData = await supa.from('user_profiles_complet')
-          .select('id').eq('uid', newAssigne).eq('profile_type', 'particulier').maybeSingle();
-      newAssigneProfileId = assigneProfileData?['id'] as String?;
-    }
+    final avant = intervenantsDe(widget.tache);
+    final moiUid = FirebaseAuth.instance.currentUser?.uid;
+    final profils = await profilsIntervenants(_intervenants, moi: moiUid);
+    final notes = _notesCtrl.text.trim();
     await supa.from('taches_elevage').update({
       'titre': _titreCtrl.text.trim(),
       'heure': heureStr,
-      'notes': _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
-      'assigne_a': newAssigne,
-      'assignes_a': newAssigne != null ? [newAssigne] : null,
-      'assigne_profile_id': newAssigneProfileId,
+      'notes': notes.isEmpty ? null : notes,
+      // Ajout / retrait d'intervenants : la même tâche, sans doublon.
+      ...champsIntervenants(_intervenants, profils),
     }).eq('id', widget.tache['id'] as String);
-    if (newAssigne != null && newAssigne != prevAssigne) {
+    final ajoutes = _intervenants.where((u) => !avant.contains(u)).toList();
+    // Heure ou consignes changées : les intervenants déjà prévus sont prévenus.
+    final heureAvant = (widget.tache['heure'] as String? ?? '');
+    final modifiee = !heureAvant.startsWith(heureStr) || (widget.tache['notes'] as String? ?? '') != notes
+        || (widget.tache['titre'] as String? ?? '') != _titreCtrl.text.trim();
+    final maintenus = _intervenants.where((u) => avant.contains(u)).toList();
+    if (ajoutes.isNotEmpty || (modifiee && maintenus.isNotEmpty)) {
       try {
         final moi = await supa.from('user_profiles_complet')
             .select('firstname,lastname,nom,profile_type')
@@ -4663,13 +4648,13 @@ class _EditTacheSheetState extends State<_EditTacheSheet> {
                 ? (moi['nom'] ?? 'Votre éleveur')
                 : '${moi['firstname'] ?? ''} ${moi['lastname'] ?? ''}'.trim())
             : 'Votre éleveur';
-        await supa.from('notifications').insert({
-          'uid': newAssigne, 'type': 'tache_assignee',
-          'title': 'Tâche assignée 📋',
-          'body': '$nomEleveur vous a assigné : ${_titreCtrl.text.trim()}',
-          if ((newAssigneProfileId ?? '').isNotEmpty) 'profile_id': newAssigneProfileId,
-          'data': <String, dynamic>{'tacheId': widget.tache['id']}, 'read': false,
-        });
+        final data = <String, dynamic>{'tacheId': widget.tache['id']};
+        await notifierIntervenants(uids: ajoutes, profils: profils, moi: moiUid,
+            titre: 'Tâche assignée', corps: '$nomEleveur vous a assigné : ${_titreCtrl.text.trim()}', data: data);
+        if (modifiee) {
+          await notifierIntervenants(uids: maintenus, profils: profils, moi: moiUid,
+              titre: 'Tâche modifiée', corps: '${_titreCtrl.text.trim()} : heure ou consignes mises à jour ($heureStr).', data: data);
+        }
       } catch (_) {}
     }
     setState(() => _saving = false);
@@ -4748,25 +4733,16 @@ class _EditTacheSheetState extends State<_EditTacheSheet> {
           ),
           if (widget.employes.isNotEmpty) ...[
             const SizedBox(height: 12),
-            const Text('Attribuer à', style: TextStyle(fontFamily: 'Galey', fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey)),
+            const Text('Intervenants', style: TextStyle(fontFamily: 'Galey', fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey)),
             const SizedBox(height: 6),
-            DropdownButtonFormField<String?>(
-              value: _selectedEmployeUid,
-              onChanged: (v) => setState(() => _selectedEmployeUid = v),
+            ChampIntervenants(
+              personnes: widget.employes,
+              selection: _intervenants,
+              onChanged: (l) => setState(() => _intervenants = l),
               decoration: InputDecoration(
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(color: _kTeal, width: 2)),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               ),
-              items: [
-                const DropdownMenuItem<String?>(value: null, child: Text('— Personne —', style: TextStyle(fontFamily: 'Galey', fontSize: 14))),
-                ...widget.employes.map((e) => DropdownMenuItem<String?>(
-                  value: e['uid'] as String,
-                  child: Text(e['nom'] as String, style: const TextStyle(fontFamily: 'Galey', fontSize: 14)),
-                )),
-              ],
             ),
           ],
           const SizedBox(height: 20),

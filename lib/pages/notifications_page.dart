@@ -1,3 +1,4 @@
+import 'package:PetsMatch/pages/annonces/collectes/collecte_detail_page.dart';
 import 'package:PetsMatch/pages/pro/registre_pension_page.dart' show RegistrePensionPage;
 import 'package:PetsMatch/pages/pro/pension_taches_jour_page.dart';
 import 'package:PetsMatch/utils/cloisonnement_profils.dart';
@@ -506,6 +507,15 @@ class _NotificationsPageState extends State<NotificationsPage> {
             ));
           }
         } catch (_) {}
+      }
+      return;
+    }
+
+    // Collectes & solidarité : participation (association) ou don reçu (donateur) → fiche de la collecte.
+    if (type == 'collecte_participation' || type == 'collecte_reception') {
+      final collecteId = data is Map ? data['collecte_id']?.toString() : null;
+      if (collecteId != null && collecteId.isNotEmpty) {
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => CollecteDetailPage(collecteId: collecteId)));
       }
       return;
     }

@@ -28,3 +28,9 @@ const kFiltresTypeAnnonces = <(String, String)>[
   ('animaux', 'Animaux'),
   ('materiel', 'Matériel & équipements'),
 ];
+
+/// Association : troisième catégorie « Collectes & solidarité ».
+const kFiltresTypeAnnoncesAssociation = <(String, String)>[
+  ...kFiltresTypeAnnonces,
+  ('collectes', 'Collectes & solidarité'),
+];

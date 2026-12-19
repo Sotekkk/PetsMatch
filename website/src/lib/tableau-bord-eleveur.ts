@@ -22,6 +22,7 @@ import { supabase } from '@/lib/supabase';
 import { ACTES_CARNET } from '@/lib/carnet-depuis-tache';
 import { sansAutresProfils } from '@/lib/cloisonnement-profils';
 import { loadMembres } from '@/components/agenda/AddTacheModal';
+import { filtreIntervenant } from '@/lib/intervenants';
 
 export const HORIZON_JOURS = 7;
 
@@ -245,9 +246,9 @@ export async function chargerTableauBord(p: { userUid: string; ownerUid: string;
     ? supabase.from('plan_taches').select(colsR).eq('assigned_profile_id', activeProfileId)
     : supabase.from('plan_taches').select(colsR).eq('assigned_to', userUid);
 
-  const tachesAMoi = () => activeProfileId
-    ? supabase.from('taches_elevage').select(colsT).eq('assigne_profile_id', activeProfileId)
-    : supabase.from('taches_elevage').select(colsT).eq('assigne_a', userUid);
+  // Intervenant principal ou parmi plusieurs (assignes_a).
+  const tachesAMoi = () => supabase.from('taches_elevage').select(colsT)
+    .or(filtreIntervenant(userUid, activeProfileId || null));
 
   const carnetP = (association ? Promise.resolve(association.animalIds) : animauxDuProfil(ownerUid, activeProfileId))
     .then(ids => rappelsCarnet(ids, end, today, association ? '/association/animaux' : '/mes-animaux')).catch(() => [] as LigneTB[]);

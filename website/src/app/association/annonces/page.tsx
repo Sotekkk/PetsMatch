@@ -3,8 +3,9 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth-context';
-import { lireFiltreType, FILTRES_TYPE, type TypeAnnonceFiltre } from '@/lib/annonces-droits';
+import { lireFiltreType, FILTRES_TYPE_ASSOCIATION, type TypeAnnonceFiltre } from '@/lib/annonces-droits';
 import MesAnnoncesMateriel from '@/components/annonces/MesAnnoncesMateriel';
+import MesCollectes from '@/components/annonces/MesCollectes';
 import BoostAnnonceModal from '@/components/annonces/BoostAnnonceModal';
 import { Puce } from '@/components/dashboard/kit';
 import {
@@ -49,6 +50,7 @@ export default function AnnoncesAssoPage() {
   const [deleting, setDeleting] = useState<string | null>(null);
   const [typeFiltre, setTypeFiltre] = useState<TypeAnnonceFiltre>('toutes');
   const [nbMateriel, setNbMateriel] = useState(0);
+  const [nbCollectes, setNbCollectes] = useState(0);
   const [recherche, setRecherche] = useState('');
   // Boost : point d'entrée unique (menu « … ») ; ?boost=<id> l'ouvre (lien de l'appli).
   const [boostId, setBoostId] = useState<string | null>(null);
@@ -57,7 +59,7 @@ export default function AnnoncesAssoPage() {
     if (b) setBoostId(b);
   }, []);
 
-  // Filtre de type lu dans l'URL (?type=animaux|materiel), anciens liens compris.
+  // Filtre de type lu dans l'URL (?type=animaux|materiel|collectes), anciens liens compris.
   useEffect(() => {
     setTypeFiltre(lireFiltreType(new URLSearchParams(window.location.search).get('type')));
   }, []);
@@ -139,9 +141,10 @@ export default function AnnoncesAssoPage() {
     : annonces.filter(a => a.statut === tab);
   const filtered = parStatut.filter(a => correspondRecherche(recherche, a.titre, a.espece, a.race));
 
-  const voirAnimaux = typeFiltre !== 'materiel';
-  const voirMateriel = typeFiltre !== 'animaux';
-  const total = annonces.length + nbMateriel;
+  const voirAnimaux = typeFiltre === 'toutes' || typeFiltre === 'animaux';
+  const voirMateriel = typeFiltre === 'toutes' || typeFiltre === 'materiel';
+  const voirCollectes = typeFiltre === 'toutes' || typeFiltre === 'collectes';
+  const total = annonces.length + nbMateriel + nbCollectes;
   // Statuts communs aux deux types (matériel : disponible / pause).
   const statutMateriel = tab === 'cede' ? 'aucun' : tab;
 
@@ -150,7 +153,7 @@ export default function AnnoncesAssoPage() {
       <EnteteGestion total={total} publierHref="/annonces/publier" />
 
       <BarreFiltres recherche={recherche} onRecherche={setRecherche} filtres={[
-        { label: 'Type', valeur: typeFiltre, options: FILTRES_TYPE, onChange: v => choisirType(v as TypeAnnonceFiltre) },
+        { label: 'Type', valeur: typeFiltre, options: FILTRES_TYPE_ASSOCIATION, onChange: v => choisirType(v as TypeAnnonceFiltre) },
         { label: 'Statut', valeur: tab, onChange: v => setTab(v as Tab),
           options: ([['toutes', 'Tous'], ['disponible', 'Disponible'], ['pause', 'En pause'], ['cede', 'Cédées']] as [Tab, string][]).map(([k, label]) => ({ k, label })) },
       ]} />
@@ -207,6 +210,12 @@ export default function AnnoncesAssoPage() {
       {voirMateriel && (
         <RubriqueAnnonces titre="Matériel & équipements" icone="caisse" nombre={nbMateriel}>
           <MesAnnoncesMateriel statut={statutMateriel} recherche={recherche} onCompte={setNbMateriel} />
+        </RubriqueAnnonces>
+      )}
+
+      {voirCollectes && (
+        <RubriqueAnnonces titre="Collectes & solidarité" icone="solidarite" nombre={nbCollectes}>
+          <MesCollectes statut={tab} recherche={recherche} onCompte={setNbCollectes} />
         </RubriqueAnnonces>
       )}
     </div>

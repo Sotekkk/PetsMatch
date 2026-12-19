@@ -7,6 +7,7 @@ import 'package:PetsMatch/pages/eleveur/post/annonce_detail_page.dart';
 import 'package:PetsMatch/pages/eleveur/post/create_annonce_page.dart';
 import 'package:PetsMatch/pages/eleveur/post/mes_achats_page.dart';
 import 'package:PetsMatch/services/plan_service.dart';
+import 'package:PetsMatch/pages/annonces/collectes/mes_collectes_liste.dart';
 import 'package:PetsMatch/pages/annonces/mes_annonces_objets_page.dart';
 import 'package:PetsMatch/pages/annonces/publier_annonce_page.dart';
 import 'package:PetsMatch/pages/particulier/mes_annonces_particulier_page.dart';
@@ -35,7 +36,7 @@ Future<bool> renewAnnonceListing(BuildContext context, String annonceId) =>
 /// données, statuts et actions.
 class MesAnnoncesPage extends StatefulWidget {
   final bool isAssociation;
-  /// 'toutes', 'animaux' ou 'materiel'.
+  /// 'toutes', 'animaux', 'materiel' ou 'collectes' (association).
   final String typeInitial;
   const MesAnnoncesPage({super.key, this.isAssociation = false, this.typeInitial = 'toutes'});
   @override
@@ -76,6 +77,7 @@ class _MesAnnoncesPageState extends State<MesAnnoncesPage> {
   String _statut = 'all';
   int? _nbAnimaux;
   int? _nbMateriel;
+  int? _nbCollectes;
   String _recherche = '';
 
   /// Annonces d'animaux du profil : éleveur / association (liste et quota
@@ -155,9 +157,11 @@ class _MesAnnoncesPageState extends State<MesAnnoncesPage> {
         hasRegistres: false, badge: '');
     final aAnimaux = _animaux != 'aucun';
     final voirAnimaux = _type == 'animaux' || (_type == 'toutes' && aAnimaux);
-    final voirMateriel = _type != 'animaux';
+    final voirMateriel = _type == 'toutes' || _type == 'materiel';
+    final voirCollectes = widget.isAssociation && (_type == 'toutes' || _type == 'collectes');
     final quota = (_animaux == 'eleveur' || _animaux == 'association') && voirAnimaux && !_planLoading;
-    final total = (aAnimaux ? (_nbAnimaux ?? 0) : 0) + (_nbMateriel ?? 0);
+    final total = (aAnimaux ? (_nbAnimaux ?? 0) : 0) + (_nbMateriel ?? 0)
+        + (widget.isAssociation ? (_nbCollectes ?? 0) : 0);
 
     return Scaffold(
       backgroundColor: kDashFond,
@@ -204,7 +208,7 @@ class _MesAnnoncesPageState extends State<MesAnnoncesPage> {
             Row(children: [
               Expanded(child: _Liste(
                 libelle: 'Type', valeur: _type,
-                options: kFiltresTypeAnnonces,
+                options: widget.isAssociation ? kFiltresTypeAnnoncesAssociation : kFiltresTypeAnnonces,
                 onChanged: (v) => setState(() => _type = v),
               )),
               const SizedBox(width: 10),
@@ -243,6 +247,16 @@ class _MesAnnoncesPageState extends State<MesAnnoncesPage> {
                 nombre: _nbMateriel,
                 child: MesAnnoncesObjetsListe(statut: _statut, recherche: _recherche, refreshKey: _refreshKey,
                     onCompte: (n) { if (mounted && n != _nbMateriel) setState(() => _nbMateriel = n); }),
+              ),
+
+            // ── Collectes & solidarité (association) ─────────────────────────
+            if (voirCollectes)
+              GestionRubrique(
+                titre: 'Collectes & solidarité',
+                icon: Icons.volunteer_activism_outlined,
+                nombre: _nbCollectes,
+                child: MesCollectesListe(statut: _statut, recherche: _recherche, refreshKey: _refreshKey,
+                    onCompte: (n) { if (mounted && n != _nbCollectes) setState(() => _nbCollectes = n); }),
               ),
           ],
         ),

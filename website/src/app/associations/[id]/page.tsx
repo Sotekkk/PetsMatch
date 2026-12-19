@@ -10,6 +10,9 @@ import ContactModal from '@/components/ContactModal';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth-context';
 import { useEstAdmin } from '@/lib/use-est-admin';
+import CarteCollecte from '@/components/collectes/CarteCollecte';
+import { SELECT_COLLECTE, estEnCours, type Collecte } from '@/lib/collectes';
+import { useFavorisCollectes } from '@/lib/collectes-favoris';
 
 interface AssoProfile {
   uid: string;
@@ -55,6 +58,9 @@ export default function AssociationProfilePage() {
   const [profile, setProfile] = useState<AssoProfile | null>(null);
   const [annonces, setAnnonces] = useState<Annonce[]>([]);
   const [animaux, setAnimaux] = useState<Animal[]>([]);
+  // Collectes en cours de l'association (Collectes & solidarité).
+  const [collectes, setCollectes] = useState<Collecte[]>([]);
+  const { favoris, basculer } = useFavorisCollectes();
   const [loading, setLoading] = useState(true);
   // « Contacter » : fenêtre de choix (PetsMatch, appel, SMS, e-mail).
   const [showContact, setShowContact] = useState(false);
@@ -109,6 +115,11 @@ export default function AssociationProfilePage() {
         setAnnonces((ann ?? []) as Annonce[]);
         setAnimaux((anim ?? []) as Animal[]);
         setLoading(false);
+        if (sp?.id) {
+          supabase.from('collectes').select(SELECT_COLLECTE).eq('profile_id', sp.id).eq('statut', 'publiee')
+            .eq('masquee_moderation', false).order('publiee_at', { ascending: false })
+            .then(({ data: col }) => setCollectes(((col ?? []) as Collecte[]).filter(c => estEnCours(c))));
+        }
       });
     });
   }, [id]);
@@ -278,6 +289,18 @@ export default function AssociationProfilePage() {
                 </div>
               </Link>
             ))}
+          </div>
+        </section>
+      )}
+
+      {/* Collectes en cours */}
+      {collectes.length > 0 && (
+        <section>
+          <h2 className="text-xl font-bold font-galey text-teal-800 mb-4">
+            Collectes en cours <span className="text-sm font-normal text-gray-400 ml-2">{collectes.length}</span>
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+            {collectes.map(c => <CarteCollecte key={c.id} c={c} favori={favoris.has(c.id)} onFavori={() => basculer(c.id)} />)}
           </div>
         </section>
       )}

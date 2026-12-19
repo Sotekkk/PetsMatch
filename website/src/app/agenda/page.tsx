@@ -13,6 +13,7 @@ import { animauxPresents } from '@/lib/protocoles';
 import { typeFromMotif } from '@/lib/agenda-type';
 import { sansAutresProfils } from '@/lib/cloisonnement-profils';
 import { AddTacheModal, type MembreOption } from '@/components/agenda/AddTacheModal';
+import { champsIntervenants, filtreIntervenant, intervenantsDe, notifierIntervenants, profilsIntervenants } from '@/lib/intervenants';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -62,6 +63,8 @@ interface Task {
   statut: string;
   uid_eleveur: string;
   assigne_a: string | null;
+  /** Intervenants (plusieurs possibles) ; assigne_a = le premier. */
+  assignes_a?: string[] | null;
   responsable_nom?: string;
   employeur_nom?: string;
   eleveur_profile_id?: string | null;
@@ -655,7 +658,7 @@ export default function AgendaPage() {
     // _loadTasks (d1/d2, p1/p2) pour garder les deux plateformes alignées.
     const taskFrom = new Date(focusedMonth.year, focusedMonth.month - 1, 1).toISOString().slice(0, 10);
     const taskTo   = new Date(focusedMonth.year, focusedMonth.month + 2, 0).toISOString().slice(0, 10);
-    const manuelCols = 'id,titre,date,statut,uid_eleveur,assigne_a,profile_id,profil_source,eleveur_profile_id,animal_id,notes';
+    const manuelCols = 'id,titre,date,statut,uid_eleveur,assigne_a,assignes_a,profile_id,profil_source,eleveur_profile_id,animal_id,notes';
     const protoCols  = 'id,label,date_prevue,statut,assigned_to,uid_eleveur,type_acte,animal_nom,animal_id,etape_id,profile_id,profil_source,eleveur_profile_id';
 
     let d1Res: { data: unknown[] | null } = { data: [] };
@@ -707,19 +710,15 @@ export default function AgendaPage() {
     // (assigne_profile_id) — sinon assigne_a=uid seul fait fuiter la tâche
     // vers TOUS les profils du compte (ex: tâche assignée sous le profil
     // éleveur visible aussi sous association/pension).
-    const { data: manuelAssigneData } = activeProfileId
-      ? await supabase.from('taches_elevage')
-          .select('id,titre,date,statut,uid_eleveur,assigne_a,eleveur_profile_id')
-          .eq('assigne_profile_id', activeProfileId)
-          .gte('date', taskFrom).lte('date', taskTo)
-      : await supabase.from('taches_elevage')
-          .select('id,titre,date,statut,uid_eleveur,assigne_a,eleveur_profile_id')
-          .eq('assigne_a', uid)
-          .gte('date', taskFrom).lte('date', taskTo);
+    // Plusieurs intervenants : la tâche apparaît aussi chez chacun (assignes_a).
+    const { data: manuelAssigneData } = await supabase.from('taches_elevage')
+      .select('id,titre,date,statut,uid_eleveur,assigne_a,assignes_a,eleveur_profile_id')
+      .or(filtreIntervenant(uid, activeProfileId || null))
+      .gte('date', taskFrom).lte('date', taskTo);
     const seenManuel = new Set<string>();
     const manuelTasks: Task[] = [];
     for (const t of [...(d1Res.data ?? []), ...(manuelAssigneData ?? [])]) {
-      const mt = t as { id: string; titre: string; date: string; statut: string; uid_eleveur: string; assigne_a: string | null; eleveur_profile_id?: string | null };
+      const mt = t as { id: string; titre: string; date: string; statut: string; uid_eleveur: string; assigne_a: string | null; assignes_a?: string[] | null; eleveur_profile_id?: string | null };
       if (seenManuel.has(mt.id)) continue;
       seenManuel.add(mt.id);
       manuelTasks.push({ ...mt, _source: 'manuel' as const, etape_id: null });
@@ -777,6 +776,7 @@ export default function AgendaPage() {
     const taskUids = new Set<string>();
     for (const t of allTasks) {
       if (t.assigne_a) taskUids.add(t.assigne_a);
+      for (const u of intervenantsDe(t)) taskUids.add(u);
       if (t.uid_eleveur) taskUids.add(t.uid_eleveur);
     }
     if (taskUids.size > 0) {
@@ -817,7 +817,9 @@ export default function AgendaPage() {
         }
       }
       setTasks(allTasks.map(t => {
-        const responsable_nom = nomMap[t.assigne_a ?? t.uid_eleveur ?? ''] ?? undefined;
+        // Plusieurs intervenants : tous les noms.
+        const tous = intervenantsDe(t).map(u => nomMap[u]).filter(Boolean);
+        const responsable_nom = tous.length > 1 ? tous.join(', ') : (nomMap[t.assigne_a ?? t.uid_eleveur ?? ''] ?? undefined);
         const employeur_nom = (t.uid_eleveur && t.uid_eleveur !== uid)
           ? (t.eleveur_profile_id ? profileNomMap[t.eleveur_profile_id] : undefined) ?? nomMap[t.uid_eleveur]
           : undefined;
@@ -1392,12 +1394,20 @@ async function coProprietaires(animalIds: string[], moi: string): Promise<Map<st
 
 // ── AssignerModal ───────────────────────────────────────────────────────────────
 
-function AssignerModal({ task, uid, onClose, onAssign }: { task: Task; uid: string; onClose: () => void; onAssign: (uid: string | null, profileId?: string | null) => Promise<void> }) {
+function AssignerModal({ task, uid, onClose, onAssign, onAssignIntervenants }: {
+  task: Task; uid: string; onClose: () => void;
+  onAssign: (uid: string | null, profileId?: string | null) => Promise<void>;
+  /** Tâche d'équipe : sélection multiple des intervenants. */
+  onAssignIntervenants: (uids: string[]) => Promise<void>;
+}) {
   const [members, setMembers] = useState<{ uid: string; nom: string; profileId?: string }[]>([]);
   const [saving, setSaving] = useState(false);
   // Tâche d'un particulier : on l'attribue à un co-propriétaire de l'animal
   // (jamais à un employé — c'est de la co-propriété, pas un élevage).
   const copro = task.profil_source === 'particulier';
+  // Tâche d'équipe (hors protocole, hors co-propriété) : plusieurs intervenants.
+  const multiple = !copro && task._source !== 'protocole';
+  const [coches, setCoches] = useState<string[]>(() => intervenantsDe(task));
 
   useEffect(() => {
     async function load() {
@@ -1411,10 +1421,11 @@ function AssignerModal({ task, uid, onClose, onAssign }: { task: Task; uid: stri
       if (!emps?.length) return;
       const uids = (emps as { uid_employe: string }[]).map(e => e.uid_employe);
       const { data: users } = await supabase.from('user_profiles_complet').select('uid,firstname,lastname,nom,profile_type').in('uid', uids).eq('is_main', true);
-      setMembers(((users ?? []) as { uid: string; firstname?: string; lastname?: string; nom?: string; profile_type?: string }[]).map(u => ({
+      // « Moi » en tête : on peut intervenir avec son équipe.
+      setMembers([{ uid, nom: 'Moi' }, ...((users ?? []) as { uid: string; firstname?: string; lastname?: string; nom?: string; profile_type?: string }[]).map(u => ({
         uid: u.uid,
         nom: (u.profile_type === 'eleveur' && u.nom) ? u.nom : `${u.firstname ?? ''} ${u.lastname ?? ''}`.trim(),
-      })));
+      }))]);
     }
     load();
   }, [uid, copro, task.animal_id]);
@@ -1423,12 +1434,28 @@ function AssignerModal({ task, uid, onClose, onAssign }: { task: Task; uid: stri
     <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-white rounded-2xl w-full max-w-xs p-5 space-y-3" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between">
-          <p className="font-bold text-sm text-[#1E2025]" style={{ fontFamily: 'Galey, sans-serif' }}>Assigner à</p>
+          <p className="font-bold text-sm text-[#1E2025]" style={{ fontFamily: 'Galey, sans-serif' }}>{multiple ? 'Intervenants' : 'Assigner à'}</p>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl">×</button>
         </div>
         <p className="text-xs text-gray-500 truncate">{task.titre}</p>
-        {members.length === 0 || (copro && members.length < 2) ? (
+        {members.length < 2 ? (
           <p className="text-xs text-gray-400 text-center py-4">{copro ? 'Aucun co-propriétaire pour cet animal' : 'Aucun employé dans votre équipe'}</p>
+        ) : multiple ? (
+          <>
+            <div className="max-h-56 overflow-y-auto">
+              {members.map(m => (
+                <label key={m.uid} className="flex items-center gap-3 min-h-10 px-1 rounded-lg cursor-pointer hover:bg-gray-50 text-sm text-[#1E2025]" style={{ fontFamily: 'Galey, sans-serif' }}>
+                  <input type="checkbox" className="w-4 h-4 accent-[#0C5C6C]" checked={coches.includes(m.uid)}
+                    onChange={e => setCoches(c => e.target.checked ? [...c, m.uid] : c.filter(x => x !== m.uid))} />
+                  {m.nom}
+                </label>
+              ))}
+            </div>
+            <button disabled={saving} onClick={async () => { setSaving(true); await onAssignIntervenants(members.filter(m => coches.includes(m.uid)).map(m => m.uid)); }}
+              className="w-full min-h-10 rounded-xl text-sm font-semibold text-white bg-[#0C5C6C] hover:bg-[#094F5D] disabled:opacity-50">
+              {coches.length === 0 ? 'Valider (aucun intervenant)' : `Valider la sélection (${coches.length})`}
+            </button>
+          </>
         ) : (
           <div className="space-y-1 max-h-48 overflow-y-auto">
             <button disabled={saving} onClick={async () => { setSaving(true); await onAssign(null); }}
@@ -1550,6 +1577,16 @@ function DayTasksSection({ tasks, uid, onToggle, onUpdated }: { tasks: Task[]; u
     onUpdated();
   }
 
+  /** Tâche d'équipe : plusieurs intervenants (ajout / retrait), une seule tâche. */
+  async function doAssignIntervenants(task: Task, uids: string[]) {
+    const avant = intervenantsDe(task);
+    const profils = await profilsIntervenants(uids);
+    await supabase.from('taches_elevage').update(champsIntervenants(uids, profils)).eq('id', task.id);
+    await notifierIntervenants({ uids: uids.filter(u => !avant.includes(u)), profils, moi: uid,
+      titre: 'Tâche assignée', corps: `Vous intervenez sur : ${task.titre}`, data: { tacheId: task.id } });
+    onUpdated();
+  }
+
   async function doAssign(task: Task, assigneeUid: string | null, assigneeProfileId?: string | null) {
     if (task._source === 'protocole') {
       await supabase.from('plan_taches').update({ assigned_to: assigneeUid }).eq('id', task.id);
@@ -1589,7 +1626,9 @@ function DayTasksSection({ tasks, uid, onToggle, onUpdated }: { tasks: Task[]; u
 
       {protoDetail && <ProtoDetailModal groupe={protoDetail} onClose={() => setProtoDetail(null)} onUpdated={() => { onUpdated(); setProtoDetail(null); }} />}
       {reportingTask && <ReporterModal task={reportingTask} onClose={() => setReportingTask(null)} onReport={async (d) => { await doReport(reportingTask, d); setReportingTask(null); }} />}
-      {assigningTask && <AssignerModal task={assigningTask} uid={uid} onClose={() => setAssigningTask(null)} onAssign={async (u, p) => { await doAssign(assigningTask, u, p); setAssigningTask(null); }} />}
+      {assigningTask && <AssignerModal task={assigningTask} uid={uid} onClose={() => setAssigningTask(null)}
+        onAssign={async (u, p) => { await doAssign(assigningTask, u, p); setAssigningTask(null); }}
+        onAssignIntervenants={async l => { await doAssignIntervenants(assigningTask, l); setAssigningTask(null); }} />}
     </>
   );
 }

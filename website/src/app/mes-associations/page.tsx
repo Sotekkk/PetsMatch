@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth-context';
+import { filtreIntervenant } from '@/lib/intervenants';
 
 interface Animal {
   id: string;
@@ -128,7 +129,7 @@ export default function MesAssociationsPage() {
       { data: planTachesRaw },
     ] = await Promise.all([
       supabase.from('user_profiles_complet').select('uid, firstname, lastname, profile_picture_url:avatar_url, ville').eq('is_main', true).in('uid', uids) as unknown as Promise<{ data: Record<string, unknown>[] | null }>,
-      supabase.from('taches_elevage').select('id, titre, date, statut, animal_id, uid_eleveur').in('uid_eleveur', uids).eq('assigne_profile_id', profileId).neq('statut', 'fait').order('date') as unknown as Promise<{ data: TacheRow[] | null }>,
+      supabase.from('taches_elevage').select('id, titre, date, statut, animal_id, uid_eleveur').in('uid_eleveur', uids).or(filtreIntervenant(user.uid, profileId)).neq('statut', 'fait').order('date') as unknown as Promise<{ data: TacheRow[] | null }>,
       supabase.from('plan_taches').select('id, label, date_prevue, statut, animal_id, uid_eleveur').in('uid_eleveur', uids).eq('assigned_profile_id', profileId).neq('statut', 'fait').gte('date_prevue', pastStr).lte('date_prevue', futureStr).order('date_prevue') as unknown as Promise<{ data: PlanRow[] | null }>,
     ]);
 

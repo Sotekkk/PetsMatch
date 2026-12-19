@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:PetsMatch/utils/intervenants.dart';
 import 'package:PetsMatch/utils/protocoles.dart' show estHorsPriseEnCharge;
 
 /// Praticien du RDV : 'veterinaire' ou 'osteopathe' (acte de soin, au registre
@@ -60,14 +61,18 @@ Future<String?> creerRdvVeto({
   required String uid, required String? profileId, required List<Map<String, dynamic>> animaux,
   required DateTime? dateHeure, required String cabinet, String motif = '', String notes = '',
   String praticien = 'veterinaire', String profilSource = 'eleveur',
+  /// Intervenants choisis (uids) ; null = règle d'avant (employé : lui-même).
+  List<String>? intervenants,
 }) async {
   final err = erreurRdvVeto(animaux: animaux, dateHeure: dateHeure, cabinet: cabinet);
   if (err != null) return err;
   final moi = FirebaseAuth.instance.currentUser?.uid;
   final employe = moi != null && moi != uid;
   final ids = [for (final a in animaux) a['id'].toString()];
+  final choisis = intervenants ?? (employe ? [moi] : <String>[]);
+  final profils = await profilsIntervenants(choisis, moi: moi);
   try {
-    await Supabase.instance.client.from('taches_elevage').insert({
+    final cree = await Supabase.instance.client.from('taches_elevage').insert({
       'uid_eleveur': uid,
       'titre': titreRdvVeto(cabinet, praticien),
       'date': DateFormat('yyyy-MM-dd').format(dateHeure!),
@@ -85,10 +90,16 @@ Future<String?> creerRdvVeto({
       'rdv_veto_motif': praticien == 'osteopathe'
           ? ['Ostéopathie', if (motif.trim().isNotEmpty) motif.trim()].join(' — ')
           : (motif.trim().isEmpty ? null : motif.trim()),
-      // Employé : la tâche lui est attribuée, il peut la voir et la valider.
-      if (employe) 'assigne_a': moi,
-      if (employe) 'assignes_a': [moi],
-    });
+      // Intervenants (un seul RDV pour tous) ; employé sans choix : lui-même,
+      // il peut le voir et le valider.
+      if (choisis.isNotEmpty) ...champsIntervenants(choisis, profils),
+    }).select('id').single();
+    await notifierIntervenants(
+      uids: choisis, profils: profils, moi: moi,
+      titre: 'Nouveau RDV assigné',
+      corps: '${titreRdvVeto(cabinet, praticien)} le ${DateFormat('dd/MM/yyyy à HH:mm').format(dateHeure)}',
+      data: {'tacheId': cree['id']},
+    );
     return null;
   } catch (e) {
     return 'Enregistrement impossible : $e';

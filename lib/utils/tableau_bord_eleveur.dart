@@ -18,6 +18,7 @@
 // Miroir site : website/src/lib/tableau-bord-eleveur.ts.
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:PetsMatch/utils/intervenants.dart';
 import 'package:PetsMatch/utils/cloisonnement_profils.dart';
 
 typedef _Filtre = PostgrestFilterBuilder<List<Map<String, dynamic>>>;
@@ -156,9 +157,9 @@ Future<DonneesTB> chargerTableauBord({
   _Filtre routinesAMoi() => pid.isNotEmpty
       ? supa.from('plan_taches').select(colsR).eq('assigned_profile_id', pid)
       : supa.from('plan_taches').select(colsR).eq('assigned_to', userUid);
-  _Filtre tachesAMoi() => pid.isNotEmpty
-      ? supa.from('taches_elevage').select(colsT).eq('assigne_profile_id', pid)
-      : supa.from('taches_elevage').select(colsT).eq('assigne_a', userUid);
+  // Intervenant principal ou parmi plusieurs (assignes_a).
+  _Filtre tachesAMoi() => supa.from('taches_elevage').select(colsT)
+      .or(filtreIntervenant(uid: userUid, profileId: pid.isNotEmpty ? pid : null));
   final evQ = pid.isNotEmpty
       ? supa.from('agenda_events').select('id,titre,date_debut,type,animal_id').eq('pro_profile_id', pid)
       : supa.from('agenda_events').select('id,titre,date_debut,type,animal_id').eq('uid', userUid)

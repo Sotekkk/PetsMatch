@@ -1,10 +1,11 @@
-// Menu « Annonces » unique des menus latéraux (tous profils) : trois
-// entrées au plus — Mes annonces, Trouver un animal, Matériel & équipements. Miroir site :
+// Menu « Annonces » unique des menus latéraux (tous profils) : Mes annonces,
+// Trouver un animal, Matériel & équipements, Collectes & solidarité. Miroir site :
 // website/src/components/Header.tsx (sectionAnnonces).
 
 import 'package:flutter/material.dart';
 import 'package:PetsMatch/main.dart' show User_Info;
 import 'package:PetsMatch/pages/annonces/annonces_objets_feed_page.dart';
+import 'package:PetsMatch/pages/annonces/collectes/collectes_feed_page.dart';
 import 'package:PetsMatch/pages/eleveur/post/mes_annonces_page.dart';
 import 'package:PetsMatch/pages/annonces/trouver_animal_page.dart';
 import 'package:PetsMatch/widgets/menu_pro.dart';
@@ -28,5 +29,7 @@ List<Widget> entreesMenuAnnonces({
   MenuProSubItem(label: 'Trouver un animal', onTap: () => ouvrir(const TrouverAnimalPage())),
   // Consultation du matériel des autres ; le sien se gère dans Mes annonces.
   MenuProSubItem(label: 'Matériel & équipements', onTap: () => ouvrir(const AnnoncesObjetsFeedPage())),
+  // Appels aux dons des associations (consultation et participation pour tous).
+  MenuProSubItem(label: 'Collectes & solidarité', onTap: () => ouvrir(const CollectesFeedPage())),
   ...extras,
 ];

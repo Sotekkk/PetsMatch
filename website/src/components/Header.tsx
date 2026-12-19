@@ -60,6 +60,7 @@ const NAV_GUEST_PRIMARY = [
 ];
 const NAV_GUEST_MORE = [
   { href: '/annonces/objets', label: 'Matériel & équipements' },
+  { href: '/annonces/collectes', label: 'Collectes & solidarité' },
   { href: '/animaux-perdus', label: 'Animaux perdus' },
 ];
 const NAV_GUEST = [
@@ -133,6 +134,7 @@ const NAV_PARTICULIER_GROUPES: GroupeNav[] = [
     { href: '/annonces',        label: 'Animaux' },
     { href: '/adoptions',       label: 'Adoptions' },
     { href: '/annonces/objets', label: 'Matériel et équipements' },
+    { href: '/annonces/collectes', label: 'Collectes et solidarité' },
     { href: '/elevages',        label: 'Élevages' },
     { href: '/associations',    label: 'Associations' },
     { href: '/annonces/carte',  label: 'Carte des annonces' },
@@ -737,6 +739,7 @@ const SEARCH_KEYWORDS: Record<string, string[]> = {
   '/mes-factures': ['mes factures', 'factures recues', 'facture'],
   '/elevage/facturation': ['factures', 'devis', 'tva', 'comptabilite', 'facturation'],
   '/mes-annonces': ['mes annonces', 'portees', 'chiots a vendre'],
+  '/annonces/collectes': ['collecte', 'collectes', 'solidarite', 'dons', 'don', 'helloasso', 'association', 'appel aux dons', 'croquettes', 'couvertures'],
   '/annonces/objets': ['materiel', 'equipements', 'objets', 'panier', 'grille de chenil', 'parc', 'caisse de transport', 'mise bas', 'cage', 'harnais', 'foin', 'fourrage', 'tracteur', 'remorque', 'location prairie', 'parcelle', 'petites annonces', 'accessoires'],
   '/annonces/publier': ['publier une annonce', 'deposer une annonce', 'nouvelle annonce', 'publier du materiel', 'vendre du materiel', 'vendre une cage', 'vendre un panier', 'nouvelle portee', 'vendre'],
   '/mes-annonces': ['mes annonces', 'mes annonces materiel', 'mes objets'],
@@ -1433,6 +1436,8 @@ export default function Header() {
     { href: '/annonces',           label: 'Trouver un animal',      icon: '❤️' },
     // Consultation du matériel des autres ; le sien se gère dans Mes annonces.
     { href: '/annonces/objets',    label: 'Matériel & équipements', icon: '📦' },
+    // Appels aux dons des associations (consultation et participation pour tous).
+    { href: '/annonces/collectes', label: 'Collectes & solidarité', icon: '💚' },
   ];
   const REMPLACES = new Set(['/mes-annonces', '/annonces/publier', '/elevages', '/associations', '/adoptions', '/annonces/feed', '/annonces/carte', '/annonces/creer', '/annonces/creer-cheval', '/association/annonces', '/association/annonces/creer', '/mes-annonces-materiel', '/annonces/creer-objet']);
   const ancienneAnnonces = withAchats.find(sec => sec.section === 'Annonces');

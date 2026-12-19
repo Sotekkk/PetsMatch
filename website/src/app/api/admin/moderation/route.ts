@@ -648,6 +648,10 @@ export async function POST(req: NextRequest) {
           const l = (await supabaseAdmin.from('petfriendly_places').select('id, nom, uid_pro, ajoute_par_uid').eq('id', sig.target_id).maybeSingle()).data;
           auteur = l?.uid_pro ?? l?.ajoute_par_uid ?? null; libelleContenu = 'votre fiche de lieu';
           contenu = l ? { type: 'lieu', id: l.id, extrait: l.nom } : null;
+        } else if (sig.target_type === 'collecte') {
+          const c = (await supabaseAdmin.from('collectes').select('id, uid, titre').eq('id', sig.target_id).maybeSingle()).data;
+          auteur = c?.uid ?? null; libelleContenu = 'votre collecte';
+          contenu = c ? { type: 'collecte', id: c.id, extrait: c.titre } : null;
         } else if (sig.target_type === 'user') {
           auteur = sig.target_id;
         }
@@ -668,6 +672,9 @@ export async function POST(req: NextRequest) {
                 ? await supabaseAdmin.from('petfriendly_places').update({ statut: 'masque', motif_moderation: regle }).eq('id', sig.target_id)
               : sig.target_type === 'lieu_avis'
                 ? await supabaseAdmin.from('petfriendly_reviews').update({ statut: 'masque' }).eq('id', sig.target_id)
+              : sig.target_type === 'collecte'
+                // Collecte masquée au public (l'association la voit encore, marquée « masquée »).
+                ? await supabaseAdmin.from('collectes').update({ masquee_moderation: true }).eq('id', sig.target_id)
                 : await supabaseAdmin.from('balades_ludiques').update({ statut: 'supprime' }).eq('id', sig.target_id);
           if (r.error) throw r.error;
           await supabaseAdmin.from('sanctions_moderation').insert({
